@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import sqlite3
 from typing import Any
+from threading import Lock
 from urllib.parse import quote
 
 from pyproj import CRS, Transformer
@@ -23,6 +24,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / "data" / "offline" / "bengaluru_context_20261212.sqlite"
 CONTEXT_BUFFER_METERS = 400.0
 REQUIRED_COVERAGE_CATEGORIES = ("roads", "crossings", "street_lamps", "lit_features")
+_R_TREE_VALIDATION_CACHE: set[tuple[str, int, int]] = set()
+_R_TREE_VALIDATION_LOCK = Lock()
 
 
 class LocalOSMContextError(RuntimeError):
@@ -112,7 +115,7 @@ def _open_readonly(path: Path) -> sqlite3.Connection:
         raise LocalOSMContextError(f"Unable to open local OSM context database read-only: {exc}") from exc
 
 
-def _validate_schema(connection: sqlite3.Connection) -> dict[str, Any]:
+def _validate_schema(connection: sqlite3.Connection, database_path: Path) -> dict[str, Any]:
     tables = {
         str(row["name"])
         for row in connection.execute(
@@ -155,25 +158,33 @@ def _validate_schema(connection: sqlite3.Connection) -> dict[str, Any]:
     # Check both directions with indexed joins. The R-tree is only a candidate
     # accelerator; missing or dangling index rows indicate a corrupt snapshot
     # and must not silently become partial local context.
-    record_id = _quoted(schema["record_id"])
-    rtree_id = _quoted(schema["rtree_id"])
     try:
-        missing_index = connection.execute(
-            f"SELECT f.{record_id} FROM feature_records AS f "
-            f"LEFT JOIN feature_rtree AS r ON r.{rtree_id}=f.{record_id} "
-            f"WHERE r.{rtree_id} IS NULL LIMIT 1"
-        ).fetchone()
-        dangling_index = connection.execute(
-            f"SELECT r.{rtree_id} FROM feature_rtree AS r "
-            f"LEFT JOIN feature_records AS f ON f.{record_id}=r.{rtree_id} "
-            f"WHERE f.{record_id} IS NULL LIMIT 1"
-        ).fetchone()
-    except sqlite3.Error as exc:
-        raise LocalOSMContextError(f"Unable to validate SQLite R-tree consistency: {exc}") from exc
-    if missing_index is not None or dangling_index is not None:
-        raise LocalOSMContextError(
-            "The local OSM feature table and spatial R-tree are inconsistent."
-        )
+        stat = database_path.stat()
+    except OSError as exc:
+        raise LocalOSMContextError(f"Unable to stat local OSM context database: {exc}") from exc
+    cache_key = (str(database_path), stat.st_mtime_ns, stat.st_size)
+    with _R_TREE_VALIDATION_LOCK:
+        if cache_key not in _R_TREE_VALIDATION_CACHE:
+            record_id = _quoted(schema["record_id"])
+            rtree_id = _quoted(schema["rtree_id"])
+            try:
+                missing_index = connection.execute(
+                    f"SELECT f.{record_id} FROM feature_records AS f "
+                    f"LEFT JOIN feature_rtree AS r ON r.{rtree_id}=f.{record_id} "
+                    f"WHERE r.{rtree_id} IS NULL LIMIT 1"
+                ).fetchone()
+                dangling_index = connection.execute(
+                    f"SELECT r.{rtree_id} FROM feature_rtree AS r "
+                    f"LEFT JOIN feature_records AS f ON f.{record_id}=r.{rtree_id} "
+                    f"WHERE f.{record_id} IS NULL LIMIT 1"
+                ).fetchone()
+            except sqlite3.Error as exc:
+                raise LocalOSMContextError(f"Unable to validate SQLite R-tree consistency: {exc}") from exc
+            if missing_index is not None or dangling_index is not None:
+                raise LocalOSMContextError(
+                    "The local OSM feature table and spatial R-tree are inconsistent."
+                )
+            _R_TREE_VALIDATION_CACHE.add(cache_key)
     return schema
 
 
@@ -414,7 +425,7 @@ def query_local_osm_context(
     west, south, east, north = corridor.bounds
 
     with closing(_open_readonly(path)) as connection:
-        schema = _validate_schema(connection)
+        schema = _validate_schema(connection, path)
         coverage = _coverage_unions(connection)
 
         complete_by_category = {
