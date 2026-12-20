@@ -28,3 +28,13 @@ The current branch-head backend and frontend CI results must be checked in GitHu
 ## Interpretation
 
 A green automated test suite confirms code behaviour on controlled fixtures. It does not make the real GraphML or SQLite assets available, validate live camera sources, or establish ground-truth pedestrian safety performance.
+
+
+## Bounded-worker and observability coverage
+
+The backend suite also tests:
+- Synchronous graph/geometry/model work is submitted to a bounded two-worker executor.
+- A timed-out task does not release capacity until the underlying thread exits.
+- Requests that exceed worker capacity fail explicitly instead of creating an unbounded task queue.
+- Structured route log events are JSON and omit coordinate fields and credential-like values.
+- Online/offline route API responses include a correlation ID header and body value.
