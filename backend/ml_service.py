@@ -79,10 +79,16 @@ def predict_safety(features: dict) -> dict:
     )
 
     return {
+        # Kept for backward compatibility with the current frontend.
+        # This is a pseudo-label-derived infrastructure suitability index,
+        # not an observed safety score or accident probability.
         "safety_score": round(
             float(safety_score),
             2,
         ),
+        "score_label": "Infrastructure suitability index",
+        "score_semantics": "pseudo_label_infrastructure_suitability",
+        "ground_truth_validated": False,
 
         "safety_class": str(
             prediction
