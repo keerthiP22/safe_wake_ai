@@ -342,6 +342,7 @@ def extract_route_features(
 
     road_ways = []
     pedestrian_ways = []
+    feature_ways = []
     crossing_nodes = []
     crossing_ways = []
 
@@ -353,15 +354,17 @@ def extract_route_features(
     road_types: dict[str, int] = {}
     road_type_values: dict[str, int] = {}
     lit_value_distribution: dict[str, int] = {}
+    width_score_distribution: dict[str, int] = {}
 
     surface_types: dict[str, int] = {}
-
     foot_access_types: dict[str, int] = {}
 
     sidewalk_yes = 0
     sidewalk_separate = 0
     sidewalk_no = 0
     sidewalk_unknown = 0
+    sidewalk_known_count = 0
+    sidewalk_training_positive_count = 0
 
     # ---------------------------------------------------------
     # PROCESS OSM ELEMENTS
@@ -379,15 +382,13 @@ def extract_route_features(
 
         highway = tags.get("highway")
 
-        # Preserve the original OSM highway values because the
-        # training pipeline encodes them individually.
-        if highway in {
-            "motorway", "motorway_link", "trunk", "trunk_link",
-            "primary", "primary_link", "secondary", "secondary_link",
-            "tertiary", "tertiary_link", "residential", "living_street",
-            "unclassified", "service", "footway", "path", "pedestrian",
-        }:
-            road_type_values[highway] = road_type_values.get(highway, 0) + 1
+        # A training row represents a named highway way. Keep every
+        # highway way (not crossings or lamp nodes), including values not
+        # explicitly mapped by the encoder so they receive its unknown score.
+        if element.get("type") == "way" and isinstance(highway, str) and highway:
+            if highway != "crossing":
+                feature_ways.append(element)
+                road_type_values[highway] = road_type_values.get(highway, 0) + 1
 
         # -----------------------------------------------------
         # STREET LAMPS
@@ -402,45 +403,7 @@ def extract_route_features(
         # -----------------------------------------------------
 
         if "lit" in tags:
-
             lit_features.append(element)
-            lit_value = str(tags.get("lit", "")).strip().lower()
-            if lit_value:
-                lit_value_distribution[lit_value] = (
-                    lit_value_distribution.get(lit_value, 0) + 1
-                )
-
-        # -----------------------------------------------------
-        # SURFACE
-        # -----------------------------------------------------
-
-        surface = tags.get("surface")
-
-        if surface:
-
-            surface_types[surface] = (
-                surface_types.get(
-                    surface,
-                    0,
-                )
-                + 1
-            )
-
-        # -----------------------------------------------------
-        # FOOT ACCESS
-        # -----------------------------------------------------
-
-        foot_access = tags.get("foot")
-
-        if foot_access:
-
-            foot_access_types[foot_access] = (
-                foot_access_types.get(
-                    foot_access,
-                    0,
-                )
-                + 1
-            )
 
         # -----------------------------------------------------
         # PEDESTRIAN WAYS
@@ -519,34 +482,63 @@ def extract_route_features(
 
                 road_widths.append(width)
 
-            # -------------------------------------------------
-            # SIDEWALK
-            # -------------------------------------------------
 
-            sidewalk = tags.get(
-                "sidewalk"
-            )
+    # Aggregate model inputs over the same universe of highway ways
+    # and count missing tags explicitly, matching the dataset's NaN encodings.
+    for way in feature_ways:
+        tags = way.get("tags") or {}
 
-            if sidewalk in {
-                "both",
-                "left",
-                "right",
-                "yes",
-            }:
+        surface = tags.get("surface")
+        surface_key = (
+            str(surface).strip().lower()
+            if surface is not None and str(surface).strip()
+            else "__missing__"
+        )
+        surface_types[surface_key] = surface_types.get(surface_key, 0) + 1
 
+        foot_access = tags.get("foot")
+        foot_key = (
+            str(foot_access).strip().lower()
+            if foot_access is not None and str(foot_access).strip()
+            else "__missing__"
+        )
+        foot_access_types[foot_key] = foot_access_types.get(foot_key, 0) + 1
+
+        lit_value = tags.get("lit")
+        lit_key = (
+            str(lit_value).strip().lower()
+            if lit_value is not None and str(lit_value).strip()
+            else "__missing__"
+        )
+        lit_value_distribution[lit_key] = lit_value_distribution.get(lit_key, 0) + 1
+
+        width_value = tags.get("width")
+        width_key = (
+            str(width_value).strip().lower()
+            if width_value is not None and str(width_value).strip()
+            else "__missing__"
+        )
+        width_score_distribution[width_key] = (
+            width_score_distribution.get(width_key, 0) + 1
+        )
+
+        sidewalk_value = tags.get("sidewalk")
+        if sidewalk_value is not None and str(sidewalk_value).strip():
+            sidewalk_known_count += 1
+            normalized_sidewalk = str(sidewalk_value).strip().lower()
+
+            if normalized_sidewalk in {"both", "left", "right", "yes", "raised"}:
                 sidewalk_yes += 1
-
-            elif sidewalk == "separate":
-
+            elif normalized_sidewalk == "separate":
                 sidewalk_separate += 1
-
-            elif sidewalk == "no":
-
+            elif normalized_sidewalk == "no":
                 sidewalk_no += 1
 
-            else:
-
-                sidewalk_unknown += 1
+            # Exactly matches the training target feature's positive set.
+            if normalized_sidewalk in {"both", "separate", "raised"}:
+                sidewalk_training_positive_count += 1
+        else:
+            sidewalk_unknown += 1
 
     # =========================================================
     # CROSSINGS
@@ -560,12 +552,6 @@ def extract_route_features(
     # =========================================================
     # SIDEWALK
     # =========================================================
-
-    sidewalk_known_count = (
-        sidewalk_yes
-        + sidewalk_separate
-        + sidewalk_no
-    )
 
     if sidewalk_known_count > 0:
 
@@ -639,6 +625,18 @@ def extract_route_features(
 
         "sidewalk_coverage":
             sidewalk_coverage,
+
+        "sidewalk_known_fraction":
+            sidewalk_known_count / len(feature_ways) if feature_ways else 0.0,
+
+        "sidewalk_positive_fraction":
+            sidewalk_training_positive_count / len(feature_ways) if feature_ways else 0.0,
+
+        "feature_way_count":
+            len(feature_ways),
+
+        "width_score_distribution":
+            width_score_distribution,
 
         "pedestrian_path_coverage":
             pedestrian_path_coverage,
