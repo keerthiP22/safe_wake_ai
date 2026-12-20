@@ -184,11 +184,15 @@ def _bbox_from_record(record: dict[str, Any]) -> tuple[float, float, float, floa
     return bounds if all(math.isfinite(item) for item in bounds) else None
 
 
-def _collect_coverage_records(value: Any, inherited_category: str | None = None) -> list[dict[str, Any]]:
+def _collect_coverage_records(
+    value: Any,
+    inherited_category: str | None = None,
+    inherited_status: str | None = None,
+) -> list[dict[str, Any]]:
     found: list[dict[str, Any]] = []
     if isinstance(value, list):
         for item in value:
-            found.extend(_collect_coverage_records(item, inherited_category))
+            found.extend(_collect_coverage_records(item, inherited_category, inherited_status))
     elif isinstance(value, dict):
         category = _normal_category(
             value.get("category", value.get("feature_category", value.get("query_category")))
@@ -199,7 +203,7 @@ def _collect_coverage_records(value: Any, inherited_category: str | None = None)
             value.get("query_status", value.get("collection_status", value.get("result_status"))),
         )
         success_flag = value.get("success", value.get("query_succeeded"))
-        status = str(raw_status or "").strip().lower()
+        status = str(raw_status or inherited_status or "").strip().lower()
         succeeded = status in {"ok", "success", "complete", "completed", "empty", "valid_empty"} or success_flag is True
         if bounds and category and succeeded:
             west, south, east, north = bounds
@@ -207,7 +211,7 @@ def _collect_coverage_records(value: Any, inherited_category: str | None = None)
                 found.append({"category": category, "bounds": bounds})
         for key, child in value.items():
             inherited = _normal_category(key) or category
-            found.extend(_collect_coverage_records(child, inherited))
+            found.extend(_collect_coverage_records(child, inherited, status or inherited_status))
     return found
 
 
@@ -255,6 +259,8 @@ def _decode_geometry(raw: Any):
     if raw is None:
         raise LocalOSMContextError("Feature record has no WKB geometry.")
     try:
+        if isinstance(raw, str):
+            raw = bytes.fromhex(raw)
         return wkb.loads(bytes(raw))
     except (TypeError, ValueError) as exc:
         raise LocalOSMContextError("Feature record contains invalid WKB geometry.") from exc
