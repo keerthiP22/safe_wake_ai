@@ -35,6 +35,13 @@ class ModeAndContextEndpointTests(unittest.TestCase):
         self.assertFalse(data["offline"]["available"])
         self.assertFalse(data["contextual_live_monitoring"]["available"])
 
+    def test_routing_capabilities_include_local_context_asset_presence(self):
+        response = self.client.get("/api/routing/capabilities")
+        self.assertEqual(response.status_code, 200)
+        local_context = response.json()["local_context_database"]
+        self.assertFalse(local_context["asset_present"])
+        self.assertIn("route enrichment only", local_context["role"])
+
     def test_context_assessment_reports_no_camera_evidence(self):
         response = self.client.post(
             "/api/context/routes/route-123/assessment",
