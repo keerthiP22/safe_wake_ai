@@ -99,6 +99,8 @@ class ModeAndContextEndpointTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.headers["x-request-id"], response.json()["request_id"])
+        self.assertTrue(response.json()["request_id"])
         route = response.json()["routes"][0]
         self.assertEqual(route["osm_data_source"], "local_sqlite")
         self.assertEqual(route["osm_status"], "ok")
