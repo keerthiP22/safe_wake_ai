@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 from pyproj import CRS, Transformer
 from shapely import wkb
-from shapely.geometry import LineString, Point, box, mapping, shape
+from shapely.geometry import LineString, Point, box, mapping
 from shapely.ops import transform, unary_union
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -171,13 +171,16 @@ def _bbox_from_record(record: dict[str, Any]) -> tuple[float, float, float, floa
         "max_lon": ("max_lon", "max_x", "east"),
         "max_lat": ("max_lat", "max_y", "north"),
     }
-    try:
-        bounds = tuple(
-            float(next(record[key] for key in aliases if key in record))
-            for aliases in keys.values()
-        )
-    except (StopIteration, TypeError, ValueError):
-        return None
+    resolved: list[float] = []
+    for aliases in keys.values():
+        raw = next((record[key] for key in aliases if key in record), None)
+        if raw is None:
+            return None
+        try:
+            resolved.append(float(raw))
+        except (TypeError, ValueError):
+            return None
+    bounds = tuple(resolved)
     return bounds if all(math.isfinite(item) for item in bounds) else None
 
 
@@ -245,7 +248,7 @@ def _route_buffer(geometry: dict[str, Any], buffer_m: float):
     to_wgs84 = Transformer.from_crs(CRS.from_epsg(epsg), CRS.from_epsg(4326), always_xy=True).transform
     route_metric = transform(to_metric, route)
     buffered_metric = route_metric.buffer(buffer_m)
-    return route, transform(to_wgs84, buffered_metric)
+    return route, transform(to_wgs84, buffered_metric), float(route_metric.length)
 
 
 def _decode_geometry(raw: Any):
@@ -337,7 +340,7 @@ def query_local_osm_context(
     if not isinstance(buffer_m, (int, float)) or not math.isfinite(float(buffer_m)) or buffer_m < 360 or buffer_m > 1000:
         raise ValueError("Local context buffer must be between 360 and 1000 metres.")
     path = Path(database_path).expanduser().resolve() if database_path else configured_database_path()
-    route, corridor = _route_buffer(route_geometry, float(buffer_m))
+    route, corridor, route_length_m = _route_buffer(route_geometry, float(buffer_m))
     west, south, east, north = corridor.bounds
 
     with closing(_open_readonly(path)) as connection:
@@ -415,10 +418,7 @@ def query_local_osm_context(
             "coverage_by_category": complete_by_category,
             "required_coverage_categories": list(REQUIRED_COVERAGE_CATEGORIES),
             "buffer_m": float(buffer_m),
-            "route_length_m": round(float(transform(
-                Transformer.from_crs(4326, 32600 + max(1, min(60, int((route.centroid.x + 180) // 6) + 1)), always_xy=True).transform,
-                route,
-            ).length), 2),
+            "route_length_m": round(route_length_m, 2),
             "candidate_record_count": len(rows),
             "exact_geometry_match_count": exact_matches,
             "returned_element_count": len(elements),
