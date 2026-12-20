@@ -1748,7 +1748,7 @@ export default function Home() {
       const isNetworkFailure = requestError instanceof TypeError;
       setError(
         routingMode === "offline" && !isOnline && isNetworkFailure
-          ? "Offline route generation needs the local SafeWalk routing service and its bundled Bengaluru map data. Reconnect to the app server or run the local backend, then try again."
+          ? "Offline place suggestions are available, but offline route generation is not configured in this build. Reconnect and select Online · ORS to calculate a route."
           : requestError instanceof Error
             ? requestError.message
             : "Unable to calculate the walking route.",
