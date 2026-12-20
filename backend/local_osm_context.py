@@ -110,6 +110,29 @@ def _validate_schema(connection: sqlite3.Connection) -> dict[str, Any]:
         "metadata_columns": sorted(metadata),
         "manifest_columns": sorted(manifest),
     }
+
+    # Check both directions with indexed joins. The R-tree is only a candidate
+    # accelerator; missing or dangling index rows indicate a corrupt snapshot
+    # and must not silently become partial local context.
+    record_id = _quoted(schema["record_id"])
+    rtree_id = _quoted(schema["rtree_id"])
+    try:
+        missing_index = connection.execute(
+            f"SELECT f.{record_id} FROM feature_records AS f "
+            f"LEFT JOIN feature_rtree AS r ON r.{rtree_id}=f.{record_id} "
+            f"WHERE r.{rtree_id} IS NULL LIMIT 1"
+        ).fetchone()
+        dangling_index = connection.execute(
+            f"SELECT r.{rtree_id} FROM feature_rtree AS r "
+            f"LEFT JOIN feature_records AS f ON f.{record_id}=r.{rtree_id} "
+            f"WHERE f.{record_id} IS NULL LIMIT 1"
+        ).fetchone()
+    except sqlite3.Error as exc:
+        raise LocalOSMContextError(f"Unable to validate SQLite R-tree consistency: {exc}") from exc
+    if missing_index is not None or dangling_index is not None:
+        raise LocalOSMContextError(
+            "The local OSM feature table and spatial R-tree are inconsistent."
+        )
     return schema
 
 
