@@ -67,7 +67,12 @@ def score_road_type_value(value: Any) -> float:
 def score_surface_value(value: Any) -> float:
     if _is_missing(value):
         return 0.50
-    return score_surface_value(value)
+    normalized = str(value).strip().lower()
+    if normalized in GOOD_SURFACES:
+        return 1.00
+    if normalized in POOR_SURFACES:
+        return 0.35
+    return 0.65
 
 
 def score_foot_access_value(value: Any) -> float:
@@ -86,7 +91,7 @@ def score_width_value(value: Any) -> float:
     if _is_missing(value):
         return 0.50
     if isinstance(value, str):
-        numbers = re.findall(r"\\d+(?:\\.\\d+)?", value.strip().lower())
+        numbers = re.findall(r"\d+(?:\.\d+)?", value.strip().lower())
         if not numbers:
             return 0.50
         value = numbers[0]
