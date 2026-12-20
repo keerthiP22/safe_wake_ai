@@ -10,3 +10,4 @@ shapely>=2.0,<3
 PyYAML>=6,<7
 networkx>=3.3,<4
 osmnx>=2.0,<3
+pyproj>=3.6,<4
