@@ -198,5 +198,45 @@ class RouteFeatureExtractionTests(unittest.TestCase):
         self.assertEqual(result["road_width_mean_m"], 5.0)
 
 
+class SharedFeatureScoringTests(unittest.TestCase):
+    def test_width_scoring_matches_training_thresholds(self):
+        from ml.feature_scoring import score_width_value
+
+        self.assertEqual(score_width_value("3.0 m"), 1.0)
+        self.assertEqual(score_width_value("2 m"), 0.85)
+        self.assertEqual(score_width_value("1 m"), 0.65)
+        self.assertEqual(score_width_value("0.8 m"), 0.35)
+        self.assertEqual(score_width_value(None), 0.5)
+
+    def test_surface_access_lighting_and_road_encodings(self):
+        from ml.feature_scoring import (
+            score_explicit_lit_value,
+            score_foot_access_value,
+            score_road_type_value,
+            score_surface_value,
+        )
+
+        self.assertEqual(score_road_type_value("residential"), 0.60)
+        self.assertEqual(score_road_type_value("footway"), 0.90)
+        self.assertEqual(score_surface_value("asphalt"), 1.0)
+        self.assertEqual(score_surface_value("gravel"), 0.35)
+        self.assertEqual(score_foot_access_value("designated"), 1.0)
+        self.assertEqual(score_foot_access_value("private"), 0.25)
+        self.assertEqual(score_explicit_lit_value("no"), 0.20)
+        self.assertEqual(score_explicit_lit_value("limited"), 0.65)
+
+    def test_weighted_tag_score_is_count_weighted(self):
+        from ml.feature_scoring import (
+            FOOT_ACCESS_SCORES,
+            weighted_tag_score,
+        )
+
+        result = weighted_tag_score(
+            {"yes": 3, "private": 1},
+            FOOT_ACCESS_SCORES,
+        )
+        self.assertAlmostEqual(result, (3 * 1.0 + 1 * 0.25) / 4)
+
+
 if __name__ == "__main__":
     unittest.main()
