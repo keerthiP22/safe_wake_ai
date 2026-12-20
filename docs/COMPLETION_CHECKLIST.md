@@ -24,9 +24,19 @@
 | Licensed local video demo | Blocked | No allowlisted clip/model assets supplied |
 | Real Bengaluru offline route demo | Blocked | GraphML and SQLite binary assets absent; no raw OSM XML/PBF extract is present |
 | Live ORS / Overpass manual smoke test | Not yet performed | Requires runtime credentials and network test |
-| Latest GitHub Actions | Verified at `8565fd5` | Backend: 71 tests; frontend: TypeScript typecheck, 10 journey tests, 10 search tests and Vite build all passed |
+| Latest GitHub Actions | Verified at `7b0b972` | Backend: 71 tests; frontend: TypeScript typecheck, 10 journey tests, 10 search tests and Vite build all passed (December 20, 2026) |
 
 The project must not be marked fully complete while required real data assets, authorised camera sources or final live smoke tests remain unavailable.
 
 | Bounded route work execution | Implemented | Two-worker bounded executor, explicit capacity rejection, online enrichment deadline and offline work timeout |
 | Request-level observability | Implemented | X-Request-ID correlation, per-stage JSON logs; exact coordinates and secrets stripped |
+
+
+## Latest branch-head verification — December 20, 2026
+
+Current branch head: `7b0b97214ab72c3b2cd4f801111ce32cf9f25be1`.
+
+- [Backend run 50614265712](https://github.com/keerthiP22/safe_wake_ai/actions/runs/50614265712): success; 71 unit tests passed.
+- [Frontend run 50614265713](https://github.com/keerthiP22/safe_wake_ai/actions/runs/50614265713): success; typecheck, journey tests (10), search tests (10), and production build passed.
+- Historical failures belong to earlier commits and are not current-head failures.
+- Real Bengaluru offline routing and local-context enrichment remain blocked until the actual GraphML and SQLite assets or a provenance-tracked OSM source extract are supplied and validated.

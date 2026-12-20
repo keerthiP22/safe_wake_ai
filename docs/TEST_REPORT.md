@@ -15,7 +15,7 @@ The repository workflow runs:
 
 ## Latest verified branch-head run
 
-**Commit:** `8565fd55b24076658a6f7dc5f339185b7fb41161` (December 20, 2026)
+**Commit:** `7b0b97214ab72c3b2cd4f801111ce32cf9f25be1` (December 20, 2026)
 
 | Check | Result |
 |---|---|
@@ -24,7 +24,7 @@ The repository workflow runs:
 | Graph builder | Covered by six unit tests for coordinate parsing, CRS, graph topology, edge weights, pedestrian filtering and required coverage checkpoints |
 | Graph provenance | Covered by five unit tests for verified checksum/size sidecar, mismatch rejection, invalid source hash and legacy unverified graphs |
 
-GitHub Actions run IDs: backend `50613880775`; frontend `50613880768`.
+GitHub Actions run IDs: backend `50614265712`; frontend `50614265713`.
 
 ## External service limits
 
@@ -46,3 +46,10 @@ The backend suite also tests:
 - Requests that exceed worker capacity fail explicitly instead of creating an unbounded task queue.
 - Structured route log events are JSON and omit coordinate fields and credential-like values.
 - Online/offline route API responses include a correlation ID header and body value.
+
+
+## Branch-head verification update — December 20, 2026
+
+The `safewalk-completion` branch head `7b0b97214ab72c3b2cd4f801111ce32cf9f25be1` was revalidated. Backend run [50614265712](https://github.com/keerthiP22/safe_wake_ai/actions/runs/50614265712) completed successfully with 71 unit tests passing. Frontend run [50614265713](https://github.com/keerthiP22/safe_wake_ai/actions/runs/50614265713) completed successfully with workspace TypeScript checks, 10 journey tests, 10 search-runtime tests and a Vite production build. The frontend build emitted non-fatal sourcemap/chunk-size warnings.
+
+The earlier backend run [50611472226](https://github.com/keerthiP22/safe_wake_ai/actions/runs/50611472226) failed on an exact-value assertion in `test_route_endpoint_completes_feature_scoring_and_explanation` (`0.5` expected vs `0.5030807394184852` actual). That run targeted an older commit, not the current head. The branch-head runs above are green. CI is fixture-based: it does not validate the missing real Bengaluru GraphML/SQLite assets or live ORS/Overpass credentials.

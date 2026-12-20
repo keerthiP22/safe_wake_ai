@@ -76,10 +76,10 @@ The builder is not a graph-data source: it cannot run until the real OSM extract
 
 ## 5. Validation performed
 
-Latest verified branch-head commit: `0e0661ee9ecf4cfb6aa5eb846f06e34161bb9438`.
+Latest verified branch-head commit: `7b0b97214ab72c3b2cd4f801111ce32cf9f25be1`.
 
-- Backend GitHub Actions: passed — compile, OpenAPI YAML validation, FastAPI/model-load smoke test and 71 unit tests.
-- Frontend GitHub Actions: passed — workspace TypeScript typecheck, 10 journey helper tests, 10 search-runtime tests and Vite production build.
+- Backend GitHub Actions run `50614265712`: passed — compile, OpenAPI YAML validation, FastAPI/model-load smoke test and 71 unit tests.
+- Frontend GitHub Actions run `50614265713`: passed — workspace TypeScript typecheck, 10 journey helper tests, 10 search-runtime tests and Vite production build.
 - The graph builder and provenance helper tests use synthetic graphs/files. They validate code contracts, not the missing real graph's geographic coverage.
 - SQLite provider tests use synthetic databases following the documented schema. They do not prove that the actual missing database matches the schema or includes complete Bengaluru coverage.
 - ORS and Overpass tests use controlled fixtures/mocks. A live provider smoke test was not performed.
@@ -99,3 +99,15 @@ See `TEST_REPORT.md`, `COMPLETION_CHECKLIST.md`, `OFFLINE_DATA.md`, `ALGORITHMS.
 ## 7. Completion decision
 
 The source code and automated fixture-based validation are materially integrated. **The overall project must remain “partially complete / data-blocked”** until the real Bengaluru GraphML and SQLite assets are supplied and validated, followed by real route-level and live-provider smoke tests. Contextual live camera/video and ground-truth safety validation remain separately blocked.
+
+
+## 8. Branch-head re-verification and CI history — December 20, 2026
+
+The branch was rechecked after the dashboard sync. The current `safewalk-completion` head is `7b0b97214ab72c3b2cd4f801111ce32cf9f25be1`; both pull-request workflows ran against that exact SHA and completed successfully:
+
+- [Backend tests — run 50614265712](https://github.com/keerthiP22/safe_wake_ai/actions/runs/50614265712): 71 Python unit tests passed (`Ran 71 tests`; `OK`), in addition to compilation, OpenAPI validation and FastAPI/model-load smoke testing.
+- [Frontend checks — run 50614265713](https://github.com/keerthiP22/safe_wake_ai/actions/runs/50614265713): workspace TypeScript checks passed, journey tests passed (10/10), search-runtime tests passed (10/10), and the Vite production build completed. The build emitted non-fatal sourcemap/chunk-size warnings.
+
+The branch's earlier history contains 27 failed workflow runs across older commits. The most recent earlier backend failure inspected was run `50611472226` on commit `be96299312cdf854906169173fc783b13fc9b716`; `test_route_endpoint_completes_feature_scoring_and_explanation` asserted `0.5` while the route scorer returned `0.5030807394184852`. Subsequent branch commits passed, including the current head. These historical failures are not failures of the current branch head; rerunning those old commits would only re-execute obsolete snapshots.
+
+A fresh repository-tree and Library inventory found the cleaned CSV datasets but no `bengaluru_walk.graphml`, `bengaluru_context_20261212.sqlite`, raw Bengaluru OSM XML/PBF extract, or `build_local_osm_spatial_index.py` among the files accessible in this session. The implementation therefore remains data-blocked for real Bengaluru offline route demonstrations and SQLite enrichment. Do not fabricate a graph from the cleaned road polygons or mark those capabilities operational until the source assets are supplied and validated.
