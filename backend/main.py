@@ -9,6 +9,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from backend.ml_service import predict_safety
+from backend.route_ml_features import (
+    aggregate_road_predictions,
+    build_route_road_feature_vectors,
+)
+from ml.feature_contract import FeatureSemanticsError, FeatureValidationError
 from ml.feature_scoring import (
     EXPLICIT_LIT_SCORES,
     FOOT_ACCESS_SCORES,
@@ -681,56 +686,52 @@ async def get_routes(
             # ML FEATURES
             # -------------------------------------------------
 
-            ml_features = {
-
-                "road_type_score":
-                    road_type_score,
-
-                "foot_access_score":
-                    foot_access_score,
-
-                "surface_score":
-                    surface_score,
-
-                "width_score":
-                    width_score,
-
-                "sidewalk_known":
-                    sidewalk_known,
-
-                "sidewalk_positive":
-                    sidewalk_positive,
-
-                "explicit_lit_score":
-                    explicit_lit_score,
-
-                "crossing_density":
-                    crossing_density,
-
-                "lamp_density":
-                    lamp_density,
-
-                "lit_feature_density":
-                    lit_feature_density,
-
-                "pedestrian_infrastructure_score":
-                    pedestrian_infrastructure_score,
-
-                "crossing_score":
-                    crossing_density,
-
-                "lighting_score":
-                    lighting_score,
-            }
-
             # -------------------------------------------------
-            # ML PREDICTION
+            # PER-ROAD TRAINING-SEMANTICS ML PIPELINE
             # -------------------------------------------------
-            print("\n=== ML ROUTE FEATURES ===")
-            print(json.dumps(ml_features, indent=2))
-            safety_prediction = predict_safety(
-                ml_features
+            # The Random Forest was trained on one row per road. Build those
+            # same vectors from matched full OSM way geometries, then aggregate
+            # the model probabilities by the length each road contributes to
+            # this route. Do not score route-level averages as if they were
+            # training rows.
+            road_feature_data = build_route_road_feature_vectors(
+                raw_osm,
+                geometry,
             )
+            road_predictions = [
+                predict_safety(
+                    road["features"],
+                    feature_semantics=road_feature_data["feature_semantics"],
+                )
+                for road in road_feature_data["roads"]
+            ]
+            safety_prediction = aggregate_road_predictions(
+                road_feature_data,
+                road_predictions,
+            )
+            ml_features = road_feature_data["route_features"]
+            per_road_predictions = [
+                {
+                    "osm_id": road["osm_id"],
+                    "road_type": road["road_type"],
+                    "matched_route_length_m": round(road["route_length_m"], 2),
+                    "safety_score": prediction["safety_score"],
+                    "safety_class": prediction["safety_class"],
+                    "confidence": prediction["confidence"],
+                }
+                for road, prediction in zip(
+                    road_feature_data["roads"],
+                    road_predictions,
+                )
+            ]
+            print("\n=== LENGTH-WEIGHTED PER-ROAD ML FEATURES ===")
+            print(json.dumps({
+                "feature_semantics": road_feature_data["feature_semantics"],
+                "route_length_m": road_feature_data["route_length_m"],
+                "coverage_fraction": road_feature_data["coverage_fraction"],
+                "matched_road_count": len(road_feature_data["roads"]),
+                "route_features": ml_features,
+            }, indent=2))
 
             # -------------------------------------------------
             # EXPLAINABILITY
@@ -865,13 +866,17 @@ async def get_routes(
             # ATTACH ML + EXPLANATION DATA
             # -------------------------------------------------
 
-            osm_features["ml_features"] = (
-                ml_features
-            )
-
-            osm_features["safety_prediction"] = (
-                safety_prediction
-            )
+            osm_features["ml_features"] = ml_features
+            osm_features["safety_prediction"] = safety_prediction
+            osm_features["feature_contract"] = {
+                "feature_semantics": road_feature_data["feature_semantics"],
+                "route_length_m": round(road_feature_data["route_length_m"], 2),
+                "matched_route_length_m": round(road_feature_data["matched_route_length_m"], 2),
+                "coverage_fraction": road_feature_data["coverage_fraction"],
+                "matched_road_count": len(road_feature_data["roads"]),
+                "aggregation": "route_length_weighted_per_road_probabilities",
+            }
+            osm_features["per_road_predictions"] = per_road_predictions
 
             osm_features["explanation"] = {
                 "positive_reasons": positive_reasons,
@@ -880,11 +885,21 @@ async def get_routes(
 
             osm_status = "ok"
 
-        except OSMError:
+        except (FeatureSemanticsError, FeatureValidationError) as exc:
+            # Keep mapped route context when available, but withhold the model
+            # score if any route segment lacks supported, fully matched road data.
+            if osm_features is None:
+                osm_features = {}
+            osm_features["scoring_status"] = "insufficient_data"
+            osm_features["scoring_error"] = str(exc)
+            osm_status = "insufficient_data"
+            osm_error_message = str(exc)
 
+        except OSMError as exc:
             raw_osm = None
             osm_features = None
             osm_status = "unavailable"
+            osm_error_message = str(exc)
 
         route = {
             "route_id": f"route_{index + 1}",
@@ -896,15 +911,15 @@ async def get_routes(
                 [],
             ),
             "osm_status": osm_status,
-            "osm_data_source": osm_data_source if osm_status == "ok" else "unavailable",
+            "osm_data_source": osm_data_source,
             "osm_context_coverage": local_context_metadata,
             "osm_features": osm_features,
         }
 
-        if osm_status == "unavailable":
-
+        if osm_status in {"unavailable", "insufficient_data"}:
             route["osm_error"] = (
-                "OpenStreetMap feature data was temporarily unavailable."
+                osm_error_message
+                or "OpenStreetMap feature data was temporarily unavailable."
             )
 
         routes.append(route)
