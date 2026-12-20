@@ -1933,8 +1933,8 @@ export default function Home() {
                 <p className="mt-4 max-w-md text-sm leading-6 text-muted-foreground">
                   SafeWalk compares walking routes using real pedestrian
                   infrastructure from OpenStreetMap and a machine learning
-                  safety model — so you can choose more than just the
-                  shortest path.
+                  infrastructure-suitability model — so you can compare
+                  mapped pedestrian infrastructure instead of distance alone.
                 </p>
 
                 {/* FROM / TO */}
@@ -1955,14 +1955,15 @@ export default function Home() {
                       <button
                         type="button"
                         aria-pressed={routingMode === "offline"}
-                        onClick={() => setRoutingMode("offline")}
-                        className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${routingMode === "offline" ? "border-primary bg-primary/10 text-primary" : "border-border bg-card hover:bg-muted"}`}
+                        disabled
+                        aria-disabled="true"
+                        className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition opacity-60 cursor-not-allowed ${routingMode === "offline" ? "border-primary bg-primary/10 text-primary" : "border-border bg-card"}`}
                       >
-                        Offline · local graph
+                        Offline · not configured
                       </button>
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Offline routing uses only the bundled graph and works only where it has coverage.
+                      Bundled offline place suggestions are available. Offline route generation is disabled until the local pedestrian graph and Yen/MPS backend are restored.
                     </p>
                   </div>
                   {/* FROM */}
