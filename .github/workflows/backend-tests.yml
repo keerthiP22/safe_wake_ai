@@ -29,6 +29,9 @@ jobs:
       - name: Compile backend and ML Python modules
         run: python -m compileall -q backend ml
 
+      - name: Validate OpenAPI YAML
+        run: python -c "import yaml; yaml.safe_load(open('lib/api-spec/openapi.yaml', encoding='utf-8'))"
+
       - name: Smoke-test FastAPI imports and model loading
         run: python -c "from backend.main import app; assert app.title == 'Safe Pedestrian Route API'"
 
