@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from typing import Any, Iterable
+import hashlib
+import json
 import time
 
 import httpx
@@ -10,6 +12,11 @@ OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 
 DEFAULT_BUFFER_METERS = 40.0
 MAX_ROUTE_POINTS = 25
+
+ROUTE_FEATURE_CACHE_TTL_SECONDS = 60.0
+ROUTE_FEATURE_CACHE_MAX_ENTRIES = 128
+_ROUTE_FEATURE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+OVERPASS_FALLBACK_URL = "https://overpass.kumi.systems/api/interpreter"
 
 
 class OSMError(Exception):
@@ -146,65 +153,88 @@ async def query_route_features(
     geometry: dict[str, Any],
     buffer_meters: float = DEFAULT_BUFFER_METERS,
 ) -> dict[str, Any]:
+    """Fetch route-adjacent OSM features with bounded providers and caching."""
+    if not isinstance(buffer_meters, (int, float)) or not (5 <= buffer_meters <= 200):
+        raise OSMError("Route feature buffer must be between 5 and 200 metres.")
+
+    cache_payload = json.dumps(
+        {"geometry": geometry, "buffer_meters": float(buffer_meters)},
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+    cache_key = hashlib.sha256(cache_payload.encode("utf-8")).hexdigest()
+    cached = _ROUTE_FEATURE_CACHE.get(cache_key)
+    now = time.monotonic()
+    if cached and now - cached[0] < ROUTE_FEATURE_CACHE_TTL_SECONDS:
+        return {
+            **cached[1],
+            "elements": [dict(element) for element in cached[1].get("elements", [])],
+            "cached": True,
+        }
 
     query = _build_overpass_query(
         geometry=geometry,
         buffer_meters=buffer_meters,
     )
+    query = query.replace("[timeout:60]", "[timeout:15]")
 
     headers = {
         "User-Agent": (
-            "SafeWalkAI/0.1 "
-            "(student pedestrian safety routing project)"
+            "SafeWalkAI/0.2 "
+            "(student pedestrian route recommendation project)"
         ),
+        "Accept": "application/json",
     }
+    last_error: Exception | None = None
 
-    try:
+    for endpoint in (OVERPASS_URL, OVERPASS_FALLBACK_URL):
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(18.0, connect=4.0),
+                limits=httpx.Limits(max_connections=4, max_keepalive_connections=2),
+            ) as client:
+                response = await client.post(
+                    endpoint,
+                    data={"data": query},
+                    headers=headers,
+                )
+                response.raise_for_status()
+                data = response.json()
 
-        async with httpx.AsyncClient(
-            timeout=75.0
-        ) as client:
+            if not isinstance(data, dict):
+                raise OSMError("Overpass returned an invalid route-feature response.")
 
-            response = await client.post(
-                OVERPASS_URL,
-                data={"data": query},
-                headers=headers,
+            elements = data.get("elements")
+            if not isinstance(elements, list):
+                raise OSMError(
+                    "Overpass returned an unexpected route-feature response structure."
+                )
+
+            result = {
+                "element_count": len(elements),
+                "elements": elements,
+                "source": endpoint,
+                "cached": False,
+            }
+            if len(_ROUTE_FEATURE_CACHE) >= ROUTE_FEATURE_CACHE_MAX_ENTRIES:
+                oldest_key = min(
+                    _ROUTE_FEATURE_CACHE,
+                    key=lambda key: _ROUTE_FEATURE_CACHE[key][0],
+                )
+                _ROUTE_FEATURE_CACHE.pop(oldest_key, None)
+            _ROUTE_FEATURE_CACHE[cache_key] = (
+                time.monotonic(),
+                result,
             )
+            return result
 
-    except httpx.RequestError as exc:
+        except (httpx.HTTPError, ValueError, OSMError) as exc:
+            last_error = exc
 
-        raise OSMError(
-            f"Could not connect to Overpass API: {exc}"
-        ) from exc
-
-    if response.status_code != 200:
-
-        raise OSMError(
-            f"Overpass returned HTTP {response.status_code}."
-        )
-
-    try:
-
-        data = response.json()
-
-    except ValueError as exc:
-
-        raise OSMError(
-            "Overpass returned invalid JSON."
-        ) from exc
-
-    elements = data.get("elements", [])
-
-    if not isinstance(elements, list):
-
-        raise OSMError(
-            "Overpass returned an unexpected response structure."
-        )
-
-    return {
-        "element_count": len(elements),
-        "elements": elements,
-    }
+    raise OSMError(
+        f"Could not retrieve route features from Overpass providers: {last_error}"
+    ) from last_error
 
 
 def _string_to_float(
