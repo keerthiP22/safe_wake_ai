@@ -876,7 +876,7 @@ async def get_routes(
         )
 
         recommendation = {
-            "title": "Safest recommended route",
+            "title": "Recommended route by infrastructure suitability and distance",
 
             "route_id": recommended_route[
                 "route_id"
@@ -895,10 +895,31 @@ async def get_routes(
             ),
 
             "reason": (
-                "This route has the highest overall "
-                "route score after considering safety "
-                "indicators and distance."
+                "This route has the highest composite score "
+                "from mapped pedestrian-infrastructure suitability "
+                "indicators and relative distance. This is not a "
+                "guarantee of real-world safety."
             ),
+
+            "score_label": recommended_prediction.get(
+                "score_label",
+                "Infrastructure suitability index",
+            ),
+
+            "score_semantics": recommended_prediction.get(
+                "score_semantics",
+                "pseudo_label_infrastructure_suitability",
+            ),
+
+            "ground_truth_validated": recommended_prediction.get(
+                "ground_truth_validated",
+                False,
+            ),
+
+            "ranking_method": {
+                "infrastructure_suitability_weight": 0.80,
+                "relative_distance_weight": 0.20,
+            },
 
             "explanation": (
                 recommended_osm.get(
