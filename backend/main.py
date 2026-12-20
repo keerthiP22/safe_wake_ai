@@ -2,8 +2,13 @@
 
 from typing import Any, Literal
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import json
+import logging
 import os
+import threading
+import time
+import uuid
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -48,6 +53,7 @@ from backend.local_osm_context import (
     configured_database_path,
     query_local_osm_context,
 )
+from backend.route_observability import emit_route_event
 from backend.offline_osm_service import (
     EndpointOutsideGraph,
     OfflineGraphUnavailable,
@@ -72,6 +78,119 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
+
+
+ROUTE_ENRICHMENT_BUDGET_SECONDS = 12.0
+ROUTE_SYNC_WORKERS = 2
+_ROUTE_SYNC_EXECUTOR = ThreadPoolExecutor(
+    max_workers=ROUTE_SYNC_WORKERS,
+    thread_name_prefix="safewalk-route",
+)
+_ROUTE_SYNC_SLOTS = threading.BoundedSemaphore(ROUTE_SYNC_WORKERS)
+_ROUTE_LOGGER = logging.getLogger("safewalk.routes")
+
+
+class _RouteWorkerCapacityError(RuntimeError):
+    pass
+
+
+class _RouteWorkerTimeoutError(RuntimeError):
+    pass
+
+
+def _log_route_stage(
+    request_id: str,
+    stage: str,
+    started_at: float,
+    *,
+    status: str = "ok",
+    route_id: str | None = None,
+    deadline: float | None = None,
+    **fields: Any,
+) -> None:
+    """Record route processing stage without request coordinates or credentials."""
+    duration_ms = round((time.perf_counter() - started_at) * 1000, 2)
+    remaining_ms = (
+        None if deadline is None
+        else round((deadline - asyncio.get_running_loop().time()) * 1000, 2)
+    )
+    event = {
+        "request_id": request_id,
+        "route_id": route_id,
+        "stage": stage,
+        "duration_ms": duration_ms,
+        "outcome": status,
+        "deadline_remaining_ms": remaining_ms,
+        **fields,
+    }
+    try:
+        emit_route_event(event)
+    except Exception:
+        _ROUTE_LOGGER.debug("Route event emission failed", exc_info=True)
+
+
+async def _run_bounded_route_work(
+    function,
+    *args,
+    timeout_seconds: float | None = None,
+    **kwargs,
+):
+    """Run synchronous graph/geometry/model work without an unbounded queue."""
+    if not _ROUTE_SYNC_SLOTS.acquire(blocking=False):
+        raise _RouteWorkerCapacityError("Route scoring worker capacity is full.")
+    try:
+        future = _ROUTE_SYNC_EXECUTOR.submit(function, *args, **kwargs)
+    except BaseException:
+        _ROUTE_SYNC_SLOTS.release()
+        raise
+    future.add_done_callback(lambda _future: _ROUTE_SYNC_SLOTS.release())
+    try:
+        if timeout_seconds is None:
+            return await asyncio.wrap_future(future)
+        async with asyncio.timeout(max(0.001, timeout_seconds)):
+            return await asyncio.wrap_future(future)
+    except TimeoutError as exc:
+        # The worker retains its slot until the actual thread finishes.
+        raise _RouteWorkerTimeoutError(
+            f"{getattr(function, '__name__', 'route work')} exceeded its time budget."
+        ) from exc
+
+
+def _build_and_predict_route_roads(
+    raw_osm: dict[str, Any],
+    geometry: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
+    """Build per-road training vectors and aggregate predictions off the ASGI loop."""
+    road_feature_data = build_route_road_feature_vectors(raw_osm, geometry)
+    road_predictions = [
+        predict_safety(
+            road["features"],
+            feature_semantics=road_feature_data["feature_semantics"],
+        )
+        for road in road_feature_data["roads"]
+    ]
+    aggregate_prediction = aggregate_road_predictions(road_feature_data, road_predictions)
+    return road_feature_data, road_predictions, aggregate_prediction
+
+
+def _generate_offline_route_response(
+    start_latitude: float,
+    start_longitude: float,
+    destination_latitude: float,
+    destination_longitude: float,
+    algorithm: str,
+    k: int,
+) -> dict[str, Any]:
+    graph = load_offline_graph()
+    return build_offline_route_response(
+        graph,
+        origin_latitude=start_latitude,
+        origin_longitude=start_longitude,
+        destination_latitude=destination_latitude,
+        destination_longitude=destination_longitude,
+        algorithm=algorithm,
+        k=k,
+    )
 
 
 class Coordinates(BaseModel):
