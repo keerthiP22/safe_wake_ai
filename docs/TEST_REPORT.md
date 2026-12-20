@@ -15,20 +15,16 @@ The repository workflow runs:
 
 ## Latest verified branch-head run
 
-**Commit:** `dff1f97bae1926484fe38e8649cc2bd8619f6e5b` (December 20, 2026)
+**Commit:** `8565fd55b24076658a6f7dc5f339185b7fb41161` (December 20, 2026)
 
 | Check | Result |
 |---|---|
-| Backend GitHub Actions | Success — 60 Python unit tests passed in 2.215 seconds |
-| Python compilation | Success |
-| OpenAPI YAML validation | Success |
-| FastAPI import and model loading | Success |
-| Frontend TypeScript workspace typecheck | Success |
-| Journey helper tests | 10 passed |
-| Search runtime tests | 10 passed |
-| Vite production build | Success — 1,813 modules transformed |
+| Backend GitHub Actions | Success — compileall, OpenAPI YAML validation, FastAPI/model-load smoke test, and **71 Python unit tests passed in 2.133 seconds** |
+| Frontend GitHub Actions | Success — workspace TypeScript typecheck, 10 journey GPS/persistence tests, 10 search/request-lifecycle tests, and Vite production build |
+| Graph builder | Covered by six unit tests for coordinate parsing, CRS, graph topology, edge weights, pedestrian filtering and required coverage checkpoints |
+| Graph provenance | Covered by five unit tests for verified checksum/size sidecar, mismatch rejection, invalid source hash and legacy unverified graphs |
 
-GitHub Actions run IDs: backend `50613195840`; frontend `50613195837`.
+GitHub Actions run IDs: backend `50613880775`; frontend `50613880768`.
 
 ## External service limits
 
