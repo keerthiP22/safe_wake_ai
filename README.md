@@ -18,7 +18,9 @@ SafeWalk AI is a prototype for comparing walking routes using pedestrian-infrast
 
 `backend/k_shortest_paths.py` provides Yen's loopless-path algorithm and the Martins–Pascoal–Santos (1999) sorted-forward-star algorithm for unconstrained walks. Both preserve directed MultiDiGraph edge keys and rank by the requested edge weight (the offline route contract uses `length`). MPS may return walks with repeated internal nodes and requires strictly positive weights to avoid zero-cost cycles.
 
-The algorithm helpers are independently unit-tested but are **not yet connected to `POST /api/routes`**. Offline routing remains unavailable until the Bengaluru GraphML graph, pedestrian-access filter, and offline OSM/geometry adapters are restored and validated. Their presence must not be described as an operational offline-routing feature.
+The algorithms are connected to `POST /api/routes?mode=offline`. Use `algorithm=yen`, `algorithm=mps1999`, or `algorithm=both`, with `k=1..6`. Yen returns loopless paths. MPS 1999 ranks unconstrained walks and may repeat nodes; repeated-node candidates remain visible for comparison but are marked non-navigable. The API enforces a 500 m endpoint snap limit and never falls back to ORS in offline mode.
+
+The route-generation code is operational against a valid local directed GraphML MultiDiGraph. **The Bengaluru graph asset is not present in this repository**, so Bengaluru offline routes are currently blocked until `data/offline/bengaluru_walk.graphml` is supplied or `SAFEWALK_GRAPH_PATH` points to a validated graph. The route API and capability endpoint report that state explicitly.
 
 ## Backend setup
 
@@ -74,12 +76,14 @@ The checked-in `artifacts/safe-pedestrian-route/src/pages/home.tsx` is the dashb
 | Map dashboard | Available; default OSM tile source requires internet unless a local tile server is configured |
 | Browser journey tracking | Opt-in while the page is active; GPS fixes are not persisted in journey snapshots |
 | Offline place search | Bundled known-place index plus optional `public/data/offline_places.json`; this is not full offline routing |
-| Offline route generation | **Not configured in this repository branch**; missing local graph asset and offline service modules |
+| Offline route generation | Code integrated; Bengaluru GraphML asset missing, so real Bengaluru offline routes are blocked |
 | Yen / MPS route comparison | **Not available in the current backend branch**; offline graph and algorithm implementation must be restored and tested |
 | Camera coverage / live contextual monitoring | **Unavailable**; no verified authorised camera registry or live source adapter is configured |
 | Local video TEST/DEMO | **Unavailable**; no allowlisted clip and compatible detector assets are configured |
 
-The dashboard displays offline routing as not configured and disables that route option. The backend also returns HTTP 409 with `offline_routing_not_configured` instead of silently substituting online ORS routes. Likewise, contextual endpoints return explicit empty/unavailable evidence; they do not fabricate camera coverage or activity.
+The dashboard exposes Yen vs MPS comparison in offline mode. The backend returns HTTP 409 with `offline_graph_unavailable` when the configured local graph is missing; it never substitutes online ORS routes. `GET /api/routing/capabilities` reports the detected readiness of each mode and algorithm. Contextual endpoints still return explicit empty/unavailable evidence; they do not fabricate camera coverage or activity.
+
+A read-only SQLite context provider is implemented in `backend/local_osm_context.py`. It validates the expected index tables, queries the R-tree for candidate records, performs exact Shapely corridor filtering, deduplicates by category/type/OSM ID, preserves Polygon vs LineString metadata, and checks full 400 m route-buffer coverage for roads, crossings, street lamps and lit features. Online routing prefers this index only when all required categories are fully covered; otherwise it uses live Overpass without merging partial local rows. Offline routes never make network calls. The binary SQLite index is not present in this repository, and the per-road training-feature/route-length aggregation adapter is not restored, so offline route suitability scoring remains unavailable even when a local context database is later supplied.
 
 ## API endpoints
 
@@ -89,7 +93,8 @@ The dashboard displays offline routing as not configured and disables that route
 | GET | `/api/search?q=...` | Place-name search |
 | GET | `/api/nearby?latitude=...&longitude=...&radius_m=1500&limit=100` | Named nearby OSM POIs |
 | GET | `/api/reverse?latitude=...&longitude=...` | Reverse geocoding |
-| POST | `/api/routes` | Walking-route alternatives and infrastructure assessment |
+| POST | `/api/routes` | Online ORS routes or offline Yen/MPS candidates (local graph required) |
+| GET | `/api/routing/capabilities` | Actual online/offline/algorithm/context readiness |
 
 Nearby search currently queries public Overpass instances. It uses a bounded request timeout, a fallback endpoint, a short-lived in-process cache, and returns an explicit provider error when both providers fail. Public OSM services can still rate-limit or be temporarily unavailable; production use needs a properly operated cache/provider strategy.
 
@@ -123,12 +128,24 @@ The target labels are generated from infrastructure heuristics. Do not describe 
 
 The training script and route-time inference now share scalar encoders for road type, surface, foot access, explicit lighting and width. Route-time inputs are aggregated from OSM distributions, so the aggregated values are still approximations of per-road training rows. Missing or incomplete OSM coverage must remain visible and the model output must not be interpreted as observed safety risk.
 
+
+## Offline asset configuration
+
+The route graph and context index are separate assets. The GraphML file is required for offline route generation; the SQLite file is enrichment-only. Neither binary asset is currently checked into this repository.
+
+```dotenv
+SAFEWALK_GRAPH_PATH=/absolute/path/to/bengaluru_walk.graphml
+SAFEWALK_CONTEXT_DB_PATH=/absolute/path/to/bengaluru_context_20261212.sqlite
+```
+
+Put the files under `data/offline/` if following the default paths. Keep large binary assets outside Git unless you deliberately set up an approved large-file delivery strategy. Verify the graph CRS, edge attributes and geographic bounds before using it. For the SQLite database, keep the original source manifest, metadata and checksum alongside the asset.
+
 ## Known work still required
 
-- Reconcile the checked-in frontend with the newer local prototype so the deployed app and repository contain the same implementation.
-- Align route-time feature aggregation with the exact training feature semantics; route-level aggregates are not automatically equivalent to per-road training rows.
-- Integrate and test the offline spatial database/graph with route enrichment and expose geographic coverage limitations.
-- Verify Yen and MPS are both reachable from the frontend and compare them with identical route inputs and data snapshots.
-- Treat unavailable/missing OSM attributes as unknown, not as observed absence or neutral evidence without a data-quality flag.
-- Add integration tests using mocked ORS/Overpass responses and run a manual live smoke test with configured credentials.
-- Only implement camera-assisted monitoring where an authorised camera data source is actually available. Browser GPS monitoring should be opt-in and should not be represented as continuous background tracking.
+- Supply and validate the actual Bengaluru GraphML graph. The prior audit found the old graph's bounds excluded GITAM and Doddaballapura; endpoint snapping does not fix missing geographic coverage.
+- Supply the actual `bengaluru_context_20261212.sqlite` index and verify its real schema/metadata against the provider; current tests use a synthetic SQLite fixture with the documented schema.
+- Restore the newer per-road feature-vector builder, semantics validator and route-length-weighted prediction aggregation from the local source. Do not treat current legacy route-level feature aggregates as identical to the 13-feature per-road model pipeline.
+- Add route-level local SQLite feature parity tests against live Overpass fixtures for supported roads, missing tags, Polygon geometries and exact coverage boundaries.
+- The offline API currently returns route candidates and geometry but withholds suitability scores until that per-road adapter is validated.
+- Add real end-to-end route tests using documented Bengaluru graph areas and run a manual live smoke test with configured ORS/Overpass credentials.
+- Camera-assisted monitoring remains unavailable until an authorised camera registry/feed is supplied. Browser GPS journey tracking is opt-in and foreground/page-session only.
