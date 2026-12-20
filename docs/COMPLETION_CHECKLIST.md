@@ -11,6 +11,7 @@
 | Yen graph algorithm | Implemented | Directed keyed graph tests |
 | MPS 1999 walk ranking | Implemented | Directed keyed graph tests; distinct unconstrained walk semantics |
 | Offline route API integration | Implemented, asset-blocked | Requires actual validated Bengaluru GraphML |
+| Offline GraphML builder | Implemented, source-extract blocked | Local OSM XML builder requires a provenance-tracked extract and explicit coverage points |
 | Offline 500 m endpoint snapping | Implemented | Synthetic graph tests |
 | Pedestrian-access filtering | Implemented | Directed MultiDiGraph tests |
 | SQLite spatial provider | Implemented, asset-blocked | Read-only/R-tree/exact geometry/coverage synthetic tests; actual DB absent |
@@ -21,9 +22,9 @@
 | Ground-truth safety validation | Blocked / outside current data | Existing targets are pseudo labels; independent observations required |
 | Live authorised camera coverage | Blocked | No registry/feed supplied |
 | Licensed local video demo | Blocked | No allowlisted clip/model assets supplied |
-| Real Bengaluru offline route demo | Blocked | GraphML and SQLite binary assets absent |
+| Real Bengaluru offline route demo | Blocked | GraphML and SQLite binary assets absent; no raw OSM XML/PBF extract is present |
 | Live ORS / Overpass manual smoke test | Not yet performed | Requires runtime credentials and network test |
-| Latest GitHub Actions | Pending verification | Do not merge until backend and frontend jobs are green on current head |
+| Latest GitHub Actions | Verified at `dff1f97` | Backend: 60 tests; frontend: TypeScript typecheck, 10 journey tests, 10 search tests and Vite build all passed |
 
 The project must not be marked fully complete while required real data assets, authorised camera sources or final live smoke tests remain unavailable.
 

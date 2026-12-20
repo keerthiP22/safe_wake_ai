@@ -20,6 +20,27 @@ SAFEWALK_CONTEXT_DB_PATH=/absolute/path/to/bengaluru_context_20261212.sqlite
 
 Do not commit API keys, user tokens or sensitive configuration.
 
+## Rebuilding GraphML from a local OSM extract
+
+The repository does not contain the original GraphML graph or a raw OSM XML/PBF extract. The cleaned road CSV is not a safe substitute: its geometry is largely polygonal and it does not retain the connected OSM node topology needed to build a directed routing graph. Do not connect polygon centroids or polygon vertices and call the result a street network.
+
+A reproducible builder is available:
+
+```bash
+python -m backend.build_offline_graph \
+  --input /absolute/path/to/bengaluru.osm \
+  --source-url https://example.org/path/to/the-original-extract.osm \
+  --collection-date 2026-12-12 \
+  --require-point 13.287571,77.596896 \
+  --require-point 12.971600,77.594600
+```
+
+Replace the example source URL and collection date with the actual extract provenance. The example coverage points represent the GITAM Bengaluru campus and central Bengaluru; use the actual start/destination areas intended for the reviewer demonstration. Repeat `--require-point` for every required coverage checkpoint. Each point must snap to a retained pedestrian edge within 500 m or the build fails.
+
+The builder reads only a local `.osm` or `.xml` file; it does not call Overpass or download data. It preserves directed graph edges, retains disconnected components, records the input SHA-256 and source metadata, applies the conservative pedestrian filter, validates positive edge lengths and WGS84 coordinates, then writes GraphML plus a JSON provenance sidecar atomically. If the source is PBF, convert it to OSM XML with an OSM data utility before invoking the script.
+
+The graph builder intentionally does not infer reverse walking arcs from motor-vehicle one-way tags. Review `oneway:foot`, `foot:forward` and `foot:backward` tags for the selected study area before relying on one-way corridors. Keep the original extract and sidecar with the graph.
+
 ## Graph validation
 
 Before enabling the graph for a demonstration, check:
@@ -42,4 +63,4 @@ Complete coverage is required for roads, crossings, street lamps and lit feature
 
 ## Current asset status
 
-Neither binary asset is checked into this repository or present in the project files available during this integration pass. The provider and routing adapters are implemented and tested against synthetic fixtures, but Bengaluru offline routing and real SQLite enrichment remain blocked until the actual files are supplied and validated. Record their file hashes and source manifests when adding them to the runtime.
+Neither binary asset is checked into this repository or present in the project files available during this integration pass. The builder, routing adapter and context provider are implemented and tested against synthetic fixtures, but Bengaluru offline routing and real SQLite enrichment remain blocked until the actual files are supplied and validated. Record their file hashes and source manifests when adding them to the runtime.
