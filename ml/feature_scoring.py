@@ -7,6 +7,8 @@ or accident-risk probabilities.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import math
+import re
 from typing import Any
 
 
@@ -45,6 +47,62 @@ EXPLICIT_LIT_SCORES: dict[str, float] = {
     "no": 0.20,
 }
 
+
+
+def _is_missing(value: Any) -> bool:
+    if value is None:
+        return True
+    try:
+        return math.isnan(float(value))
+    except (TypeError, ValueError):
+        return False
+
+
+def score_road_type_value(value: Any) -> float:
+    if _is_missing(value):
+        return 0.0
+    return ROAD_TYPE_SCORES.get(str(value).strip().lower(), 0.50)
+
+
+def score_surface_value(value: Any) -> float:
+    if _is_missing(value):
+        return 0.50
+    return score_surface_value(value)
+
+
+def score_foot_access_value(value: Any) -> float:
+    if _is_missing(value):
+        return 0.50
+    return FOOT_ACCESS_SCORES.get(str(value).strip().lower(), 0.50)
+
+
+def score_explicit_lit_value(value: Any) -> float:
+    if _is_missing(value):
+        return 0.50
+    return EXPLICIT_LIT_SCORES.get(str(value).strip().lower(), 0.50)
+
+
+def score_width_value(value: Any) -> float:
+    if _is_missing(value):
+        return 0.50
+    if isinstance(value, str):
+        numbers = re.findall(r"\\d+(?:\\.\\d+)?", value.strip().lower())
+        if not numbers:
+            return 0.50
+        value = numbers[0]
+    try:
+        width = float(value)
+    except (TypeError, ValueError):
+        return 0.50
+    if not math.isfinite(width):
+        return 0.50
+    if width >= 3:
+        return 1.00
+    if width >= 2:
+        return 0.85
+    if width >= 1:
+        return 0.65
+    return 0.35
 
 def weighted_tag_score(
     distribution: Mapping[str, Any] | None,
@@ -105,16 +163,4 @@ def weighted_surface_score(
 
 def score_width_m(width_m: float | int | None) -> float:
     """Match ml/build_dataset.py width_score() for numeric metre values."""
-    if width_m is None:
-        return 0.50
-    try:
-        width = float(width_m)
-    except (TypeError, ValueError):
-        return 0.50
-    if width >= 3:
-        return 1.00
-    if width >= 2:
-        return 0.85
-    if width >= 1:
-        return 0.65
-    return 0.35
+    return score_width_value(width_m)
