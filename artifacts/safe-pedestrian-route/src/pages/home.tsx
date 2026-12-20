@@ -533,14 +533,17 @@ function formatDuration(seconds?: number) {
   return remaining === 0 ? `${hours} hr` : `${hours} hr ${remaining} min`;
 }
 
-function safetyLabel(score?: number | null) {
-  if (typeof score !== "number" || !Number.isFinite(score)) return "Score unavailable";
-  if (score >= 70) return "High Safety";
-  if (score >= 50) return "Moderate Safety";
-  return "Lower Safety";
+function suitabilityLabel(score?: number | null, modelClass?: string) {
+  if (modelClass === "high") return "Higher infrastructure suitability";
+  if (modelClass === "medium") return "Moderate infrastructure suitability";
+  if (modelClass === "low") return "Lower infrastructure suitability";
+  if (typeof score !== "number" || !Number.isFinite(score)) return "Suitability unavailable";
+  if (score >= 70) return "Higher infrastructure suitability";
+  if (score >= 50) return "Moderate infrastructure suitability";
+  return "Lower infrastructure suitability";
 }
 
-function safetyBadge(score?: number | null) {
+function suitabilityBadge(score?: number | null) {
   if (typeof score !== "number" || !Number.isFinite(score)) {
     return "bg-muted text-muted-foreground border-border";
   }
@@ -2293,7 +2296,7 @@ export default function Home() {
                   type="button"
                   onClick={() => void findSafeRoute()}
                   disabled={loading || !destination || !selectedStart}
-                  aria-label="Find safe route"
+                  aria-label="Compare walking routes"
                   className="mt-4 flex min-h-12 w-full max-w-xl items-center justify-center gap-2 rounded-2xl bg-primary px-6 font-bold text-primary-foreground transition hover-elevate disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
                 >
                   {loading ? (
@@ -2303,7 +2306,7 @@ export default function Home() {
                     </>
                   ) : (
                     <>
-                      Find Safe Route
+                      Compare Walking Routes
                       <ArrowRight className="h-4 w-4" />
                     </>
                   )}
@@ -2384,7 +2387,7 @@ export default function Home() {
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-card">
                   <ShieldCheck className="h-4 w-4" />
                 </div>
-                <h3 className="mt-3 text-sm font-bold">Choose safety</h3>
+                <h3 className="mt-3 text-sm font-bold">Compare infrastructure suitability</h3>
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">
                   OSM infrastructure and an ML model score each route's
                   pedestrian suitability.
@@ -2401,11 +2404,11 @@ export default function Home() {
               <ShieldCheck className="h-7 w-7 animate-pulse" />
             </div>
             <h3 className="mt-4 text-xl font-bold">
-              Finding your safest walking route
+              Comparing walking routes
             </h3>
             <p className="mt-2 text-sm text-muted-foreground">
-              Comparing walking routes, OpenStreetMap infrastructure and ML
-              safety scores...
+              Comparing walking routes, mapped OpenStreetMap infrastructure and
+              infrastructure-suitability estimates...
             </p>
             <button
               type="button"
@@ -2498,13 +2501,13 @@ export default function Home() {
                       <h3 className="mt-1 font-bold">
                         {selectedRoute.route_id ===
                         response.recommended_route_id
-                          ? "Safest recommended route"
+                          ? "Recommended route"
                           : "Selected walking route"}
                       </h3>
                     </div>
 
                     <span
-                      className={`rounded-full border px-3 py-1 text-xs font-bold ${safetyBadge(
+                      className={`rounded-full border px-3 py-1 text-xs font-bold ${suitabilityBadge(
                         selectedScore,
                       )}`}
                     >
@@ -2577,10 +2580,10 @@ export default function Home() {
                                   <p className="font-bold">
                                     {recommended ? "Recommended route" : `Route ${route.rank ?? ""}`}
                                   </p>
-                                  <p className="mt-1 text-sm text-muted-foreground">{classification ?? safetyLabel(score)}</p>
+                                  <p className="mt-1 text-sm text-muted-foreground">{classification ?? suitabilityLabel(score)}</p>
                                 </div>
                               </div>
-                              <span className={`rounded-full border px-3 py-1 text-xs font-bold ${safetyBadge(score)}`}>
+                              <span className={`rounded-full border px-3 py-1 text-xs font-bold ${suitabilityBadge(score)}`}>
                                 {typeof score === "number" && Number.isFinite(score) ? `${Math.round(score)}/100` : "N/A"}
                               </span>
                             </div>
@@ -2590,8 +2593,8 @@ export default function Home() {
                               {typeof routeScore === "number" && Number.isFinite(routeScore) && <span className="inline-flex items-center gap-1.5"><Sparkles className="h-4 w-4" />Route score {routeScore.toFixed(1)}</span>}
                             </div>
                             <div className="mt-3 rounded-xl bg-slate-50 p-3 text-sm">
-                              <p className="font-semibold text-slate-800">Infrastructure Safety · {typeof score === "number" && Number.isFinite(score) ? `${Math.round(score)}/100` : "Score unavailable"}</p>
-                              <p className="mt-1 text-xs text-slate-600">Classification: {classification ?? "unavailable"}</p>
+                              <p className="font-semibold text-slate-800">Infrastructure suitability index · {typeof score === "number" && Number.isFinite(score) ? `${Math.round(score)}/100` : "Score unavailable"}</p>
+                              <p className="mt-1 text-xs text-slate-600">Classification: {suitabilityLabel(score, classification)}</p>
                               <p className="mt-1 text-xs text-slate-600">Existing ML assessment; independent of contextual activity.</p>
                             </div>
                           </button>
@@ -2617,7 +2620,7 @@ export default function Home() {
                     </span>
                   </div>
                   <p className="mt-3 text-sm leading-5 text-slate-700">
-                    Assessment for {selectedRoute?.route_id}. Contextual evidence is separate from Infrastructure Safety, is not a safety determination, and does not change route ranking.
+                    Assessment for {selectedRoute?.route_id}. Contextual evidence is separate from the infrastructure-suitability index, is not a safety determination, and does not change route ranking.
                   </p>
                   <div className="mt-3 grid gap-2 rounded-xl bg-slate-100 p-3 text-xs">
                     <label className="grid gap-1 font-semibold text-slate-700">Viewer access token
@@ -2726,7 +2729,7 @@ export default function Home() {
                   </p>
                   <h3 className="mt-2 text-xl font-bold">
                     {selectedRoute.route_id === response.recommended_route_id
-                      ? "Safest recommended route"
+                      ? "Recommended route"
                       : "Selected route"}
                   </h3>
 
@@ -2744,10 +2747,10 @@ export default function Home() {
 
                     <div>
                       <p className="text-lg font-bold">
-                        {safetyLabel(selectedScore)}
+                        {suitabilityLabel(selectedScore)}
                       </p>
                       <p className="mt-1 text-sm text-muted-foreground">
-                        {selectedScore !== undefined
+                        {typeof selectedScore === "number" && Number.isFinite(selectedScore)
                           ? "Relative pedestrian infrastructure suitability"
                           : selectedRoute.osm_error ?? "Infrastructure scoring was withheld; this route is shown without a suitability ranking."}
                       </p>
