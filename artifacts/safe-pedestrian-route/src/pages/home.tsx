@@ -97,6 +97,19 @@ type Route = {
   distance_m?: number;
   duration_s?: number;
   route_score?: number | null;
+  algorithm?: "yen" | "mps1999";
+  algorithm_rank?: number;
+  navigation_eligible?: boolean;
+  rejection_reason?: string | null;
+  algorithm_metrics?: {
+    execution_time_ms?: number;
+    returned_candidate_count?: number;
+    repeated_node_count?: number;
+    loopless?: boolean;
+    navigation_eligible?: boolean;
+    route_overlap_with_other_algorithm?: Record<string, number>;
+  };
+  infrastructure_suitability?: { status: string; reason?: string; score?: number | null };
   geometry?: {
     type: "LineString";
     coordinates: [number, number][];
@@ -151,6 +164,20 @@ type RouteResponse = {
   profile: string;
   routing_mode?: string;
   route_count: number;
+  navigable_route_count?: number;
+  algorithm_comparison?: {
+    algorithms: Record<string, {
+      status: string;
+      execution_time_ms: number;
+      returned_candidate_count: number;
+      requested_candidate_count: number;
+      path_semantics: string;
+      error: string | null;
+    }>;
+    route_diversity: number;
+    candidate_count: number;
+    navigation_eligible_count: number;
+  };
 
   origin?: {
     requested_name: string | null;
@@ -1710,7 +1737,7 @@ export default function Home() {
 
     try {
       const routeQuery = routingMode === "offline"
-        ? "?mode=offline&algorithm=yen"
+        ? "?mode=offline&algorithm=both&k=3"
         : "?mode=online";
       const result = await fetchWithDeadline(fetch, `/api/routes${routeQuery}`, {
         method: "POST",
@@ -2468,6 +2495,33 @@ export default function Home() {
               Generated {response.routing_mode === "online" ? "online with ORS" : "offline with the local graph"}
             </div>
 
+            {response.algorithm_comparison && (
+              <div className="rounded-2xl border border-border bg-card p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">Offline algorithm benchmark</p>
+                    <h3 className="mt-1 text-lg font-bold">Yen vs MPS 1999</h3>
+                  </div>
+                  <span className="rounded-full bg-muted px-3 py-1 text-xs font-semibold">
+                    {response.algorithm_comparison.candidate_count} raw candidates
+                  </span>
+                </div>
+                <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                  {Object.entries(response.algorithm_comparison.algorithms).map(([name, result]) => (
+                    <div key={name} className="rounded-xl bg-muted/60 p-3 text-sm">
+                      <p className="font-bold">{name === "mps1999" ? "MPS 1999" : "Yen"}</p>
+                      <p className="mt-1 text-muted-foreground">{result.status} · {result.returned_candidate_count}/{result.requested_candidate_count} returned</p>
+                      <p className="text-muted-foreground">{result.execution_time_ms.toFixed(2)} ms · {result.path_semantics.replaceAll("_", " ")}</p>
+                      {result.error && <p className="mt-1 text-xs text-destructive">{result.error}</p>}
+                    </div>
+                  ))}
+                </div>
+                <p className="mt-3 text-xs leading-5 text-muted-foreground">
+                  MPS 1999 ranks unconstrained walks and may repeat nodes; Yen returns loopless paths. Raw MPS candidates are retained for review, but repeated-node candidates are disabled for navigation. These timings are local algorithm execution times, not end-to-end request times.
+                </p>
+              </div>
+            )}
+
             {response.origin?.warning && (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
                 <div className="flex items-start gap-3">
@@ -2528,7 +2582,7 @@ export default function Home() {
                   </div>
 
                   <AppMap
-                    routes={response.routes}
+                    routes={response.routes.filter((route) => route.navigation_eligible !== false)}
                     selectedRouteId={selectedRoute.route_id}
                     liveLocation={userLocation}
                     startPoint={mapStart}
@@ -2553,7 +2607,7 @@ export default function Home() {
                       </h3>
                     </div>
                     <span className="text-sm text-muted-foreground">
-                      {response.route_count} options
+                      {response.navigable_route_count ?? response.route_count} navigation-ready · {response.route_count} raw candidates
                     </span>
                   </div>
 
@@ -2578,8 +2632,9 @@ export default function Home() {
                           <button
                             type="button"
                             aria-pressed={selected}
-                            onClick={() => setSelectedRouteId(route.route_id)}
-                            className="w-full text-left"
+                            onClick={() => route.navigation_eligible !== false && setSelectedRouteId(route.route_id)}
+                            disabled={route.navigation_eligible === false}
+                            className="w-full text-left disabled:cursor-not-allowed disabled:opacity-70"
                           >
                             <div className="flex items-center justify-between gap-4">
                               <div className="flex items-center gap-3">
@@ -2588,7 +2643,7 @@ export default function Home() {
                                 </div>
                                 <div>
                                   <p className="font-bold">
-                                    {recommended ? "Recommended route" : `Route ${route.rank ?? ""}`}
+                                    {recommended ? "Recommended route" : route.algorithm ? `${route.algorithm === "mps1999" ? "MPS 1999" : "Yen"} · candidate ${route.algorithm_rank ?? "—"}` : `Route ${route.rank ?? ""}`}
                                   </p>
                                   <p className="mt-1 text-sm text-muted-foreground">{classification ?? suitabilityLabel(score)}</p>
                                 </div>
@@ -2607,6 +2662,16 @@ export default function Home() {
                               <p className="mt-1 text-xs text-slate-600">Classification: {suitabilityLabel(score, classification)}</p>
                               <p className="mt-1 text-xs text-slate-600">Existing ML assessment; independent of contextual activity.</p>
                             </div>
+                            {route.navigation_eligible === false && (
+                              <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+                                Not available for navigation: {route.rejection_reason ?? "This algorithm candidate does not satisfy navigation constraints."}
+                              </p>
+                            )}
+                            {route.algorithm_metrics && (
+                              <p className="mt-2 text-xs text-muted-foreground">
+                                {route.algorithm === "mps1999" ? "MPS 1999" : "Yen"} · {route.algorithm_metrics.execution_time_ms?.toFixed(2) ?? "—"} ms · repeated nodes: {route.algorithm_metrics.repeated_node_count ?? 0}
+                              </p>
+                            )}
                           </button>
 
                         </article>
