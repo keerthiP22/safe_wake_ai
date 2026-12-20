@@ -418,12 +418,18 @@ class RouteEndpointRegressionTests(unittest.TestCase):
                     json={
                         "start": {"latitude": 12.9700, "longitude": 77.6000},
                         "destination": {"latitude": 12.9800, "longitude": 77.6100},
+                        "start_name": "Start test location",
+                        "destination_name": "Destination test location",
                     },
                 )
 
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json()
         self.assertEqual(body["route_count"], 1)
+        self.assertEqual(body["routing_mode"], "online")
+        self.assertEqual(body["routing_algorithm"], "ors_alternatives")
+        self.assertEqual(body["origin"]["requested_name"], "Start test location")
+        self.assertEqual(body["destination_name"], "Destination test location")
         self.assertEqual(body["recommended_route_id"], "route_1")
         route = body["routes"][0]
         self.assertEqual(route["osm_status"], "ok")
