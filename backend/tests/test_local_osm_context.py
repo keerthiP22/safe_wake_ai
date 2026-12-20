@@ -97,7 +97,7 @@ class LocalOSMContextTests(unittest.TestCase):
             "type": "LineString",
             "coordinates": [[77.600, 12.970], [77.605, 12.975], [77.610, 12.970]],
         }
-        self._insert("roads", "way", "101", LineString([(77.6048, 12.9700), (77.6052, 12.9700)]), {"highway": "path"})
+        self._insert("roads", "way", "101", LineString([(77.6048, 12.9695), (77.6052, 12.9695)]), {"highway": "path"})
         self._coverage()
         self.connection.commit()
 
