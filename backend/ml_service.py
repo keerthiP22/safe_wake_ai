@@ -1,4 +1,5 @@
 from pathlib import Path
+import math
 
 import joblib
 import pandas as pd
@@ -35,12 +36,37 @@ MODEL = joblib.load(MODEL_FILE)
 
 
 def predict_safety(features: dict) -> dict:
+    """Predict infrastructure suitability from a complete normalized feature set."""
+    if not isinstance(features, dict):
+        raise TypeError("ML route features must be provided as a dictionary.")
+
+    missing = [feature for feature in FEATURES if feature not in features]
+    if missing:
+        raise ValueError(
+            "Missing required ML route features: " + ", ".join(missing)
+        )
+
+    normalized_values: list[float] = []
+    for feature in FEATURES:
+        try:
+            value = float(features[feature])
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"ML route feature '{feature}' must be a finite number."
+            ) from exc
+
+        if not math.isfinite(value):
+            raise ValueError(
+                f"ML route feature '{feature}' must be a finite number."
+            )
+        if not 0.0 <= value <= 1.0:
+            raise ValueError(
+                f"ML route feature '{feature}' must be between 0 and 1."
+            )
+        normalized_values.append(value)
 
     row = pd.DataFrame(
-        [[
-            features.get(feature, 0.5)
-            for feature in FEATURES
-        ]],
+        [normalized_values],
         columns=FEATURES,
     )
 
