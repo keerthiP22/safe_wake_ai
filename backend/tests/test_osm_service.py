@@ -174,6 +174,8 @@ class RouteFeatureExtractionTests(unittest.TestCase):
                         "sidewalk": "both",
                         "surface": "asphalt",
                         "width": "5",
+                        "lit": "no",
+                        "foot": "private",
                     },
                 },
                 {
@@ -194,6 +196,9 @@ class RouteFeatureExtractionTests(unittest.TestCase):
 
         self.assertEqual(result["crossing_count"], 2)
         self.assertEqual(result["road_type_distribution"]["local"], 1)
+        self.assertEqual(result["road_type_value_distribution"]["residential"], 1)
+        self.assertEqual(result["lit_value_distribution"]["no"], 1)
+        self.assertEqual(result["foot_access_distribution"]["private"], 1)
         self.assertEqual(result["sidewalk_coverage"], 1.0)
         self.assertEqual(result["road_width_mean_m"], 5.0)
 
