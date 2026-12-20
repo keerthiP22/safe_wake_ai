@@ -377,7 +377,12 @@ async function searchPlaces(
       limit: "150",
     });
 
-    const response = await fetch(`/api/nearby?${params.toString()}`, { signal });
+    const response = await fetchWithDeadline(
+      fetch,
+      `/api/nearby?${params.toString()}`,
+      { signal },
+      22_000,
+    );
 
     if (!response.ok) {
       throw new Error(`Nearby search failed (HTTP ${response.status}).`);
@@ -446,7 +451,12 @@ async function searchPlaces(
   let backendResults: SearchResult[] = [];
 
   if (!offlineMode && navigator.onLine) {
-    const response = await fetch(`/api/search?${params.toString()}`, { signal });
+    const response = await fetchWithDeadline(
+      fetch,
+      `/api/search?${params.toString()}`,
+      { signal },
+      15_000,
+    );
 
     if (!response.ok) {
       if (localResults.length) return localResults;
