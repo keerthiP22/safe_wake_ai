@@ -37,6 +37,14 @@ from backend.destination_resolver import (
     DestinationResolverError,
     find_destination_candidates,
 )
+from backend.k_shortest_paths import RouteAlgorithmError
+from backend.offline_osm_service import (
+    EndpointOutsideGraph,
+    OfflineGraphUnavailable,
+    OfflineRoutingError,
+    build_offline_route_response,
+    load_offline_graph,
+)
 
 
 app = FastAPI(
@@ -168,24 +176,9 @@ async def reverse_geocode_endpoint(
 async def get_routes(
     request: RouteRequest,
     mode: Literal["online", "offline"] = Query(default="online"),
-    algorithm: Literal["yen", "mps1999"] = Query(default="yen"),
+    algorithm: Literal["yen", "mps1999", "both"] = Query(default="both"),
+    k: int = Query(default=3, ge=1, le=6),
 ) -> dict[str, Any]:
-
-    if mode == "offline":
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": "offline_routing_not_configured",
-                "message": (
-                    "Offline routing is not available in this deployed branch. "
-                    "The offline graph and Yen/MPS routing modules have not been "
-                    "integrated here. Select online routing to use OpenRouteService."
-                ),
-                "routing_mode": "offline",
-                "requested_algorithm": algorithm,
-                "available_modes": ["online"],
-            },
-        )
 
     if (
         request.start.latitude == request.destination.latitude
@@ -195,6 +188,54 @@ async def get_routes(
             status_code=400,
             detail="Start and destination cannot be the same.",
         )
+
+    if mode == "offline":
+        try:
+            graph = load_offline_graph()
+            return build_offline_route_response(
+                graph,
+                origin_latitude=request.start.latitude,
+                origin_longitude=request.start.longitude,
+                destination_latitude=request.destination.latitude,
+                destination_longitude=request.destination.longitude,
+                algorithm=algorithm,
+                k=k,
+            )
+        except OfflineGraphUnavailable as exc:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "offline_graph_unavailable",
+                    "message": (
+                        "Yen/MPS offline routing code is integrated, but a validated "
+                        f"local GraphML walking graph is unavailable: {exc}"
+                    ),
+                    "routing_mode": "offline",
+                    "requested_algorithm": algorithm,
+                    "available_modes": ["online"],
+                    "required_asset": "data/offline/bengaluru_walk.graphml",
+                    "configuration": "SAFEWALK_GRAPH_PATH",
+                },
+            ) from exc
+        except EndpointOutsideGraph as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "endpoint_outside_local_graph_coverage",
+                    "message": str(exc),
+                    "max_snap_distance_m": 500,
+                },
+            ) from exc
+        except (ValueError, RouteAlgorithmError) as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "invalid_offline_route_request", "message": str(exc)},
+            ) from exc
+        except OfflineRoutingError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "offline_route_unavailable", "message": str(exc)},
+            ) from exc
 
     # ---------------------------------------------------------
     # GET ORS ROUTES
