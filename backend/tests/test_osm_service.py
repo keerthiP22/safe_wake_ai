@@ -201,6 +201,13 @@ class RouteFeatureExtractionTests(unittest.TestCase):
         self.assertEqual(result["foot_access_distribution"]["private"], 1)
         self.assertEqual(result["sidewalk_coverage"], 1.0)
         self.assertEqual(result["road_width_mean_m"], 5.0)
+        self.assertEqual(result["feature_way_count"], 2)
+        self.assertEqual(result["sidewalk_known_fraction"], 0.5)
+        self.assertEqual(result["sidewalk_positive_fraction"], 0.5)
+        self.assertEqual(result["surface_distribution"]["__missing__"], 1)
+        self.assertEqual(result["foot_access_distribution"]["__missing__"], 1)
+        self.assertEqual(result["lit_value_distribution"]["__missing__"], 1)
+        self.assertEqual(result["width_score_distribution"]["__missing__"], 1)
 
 
 class SharedFeatureScoringTests(unittest.TestCase):
