@@ -15,55 +15,28 @@ MODEL_FILE = (
 )
 
 
-FEATURES = [
-    "road_type_score",
-    "foot_access_score",
-    "surface_score",
-    "width_score",
-    "sidewalk_known",
-    "sidewalk_positive",
-    "explicit_lit_score",
-    "crossing_density",
-    "lamp_density",
-    "lit_feature_density",
-    "pedestrian_infrastructure_score",
-    "crossing_score",
-    "lighting_score",
-]
+from ml.feature_contract import (
+    FEATURES,
+    FEATURE_SEMANTICS,
+    validate_per_road_features,
+)
+
 
 
 MODEL = joblib.load(MODEL_FILE)
 
 
-def predict_safety(features: dict) -> dict:
+def predict_safety(
+    features: dict,
+    *,
+    feature_semantics: str = FEATURE_SEMANTICS,
+) -> dict:
     """Predict infrastructure suitability from a complete normalized feature set."""
-    if not isinstance(features, dict):
-        raise TypeError("ML route features must be provided as a dictionary.")
-
-    missing = [feature for feature in FEATURES if feature not in features]
-    if missing:
-        raise ValueError(
-            "Missing required ML route features: " + ", ".join(missing)
-        )
-
-    normalized_values: list[float] = []
-    for feature in FEATURES:
-        try:
-            value = float(features[feature])
-        except (TypeError, ValueError) as exc:
-            raise ValueError(
-                f"ML route feature '{feature}' must be a finite number."
-            ) from exc
-
-        if not math.isfinite(value):
-            raise ValueError(
-                f"ML route feature '{feature}' must be a finite number."
-            )
-        if not 0.0 <= value <= 1.0:
-            raise ValueError(
-                f"ML route feature '{feature}' must be between 0 and 1."
-            )
-        normalized_values.append(value)
+    normalized = validate_per_road_features(
+        features,
+        feature_semantics=feature_semantics,
+    )
+    normalized_values = [normalized[feature] for feature in FEATURES]
 
     row = pd.DataFrame(
         [normalized_values],
