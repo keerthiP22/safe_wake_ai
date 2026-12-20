@@ -275,19 +275,85 @@ async def get_routes(
                         "returned_element_count": local_context["returned_element_count"],
                         "provenance": local_context["provenance"],
                     }
-                    offline_route["osm_status"] = (
-                        "available" if local_context["complete_coverage"] else "incomplete"
-                    )
                     if not local_context["complete_coverage"]:
-                        offline_route["infrastructure_suitability"]["reason"] = (
-                            "Local context coverage is incomplete; scoring was withheld. "
-                            "Offline mode does not request live OSM data."
-                        )
+                        offline_route["osm_status"] = "incomplete"
+                        offline_route["infrastructure_suitability"] = {
+                            "status": "insufficient_data",
+                            "reason": (
+                                "Local context coverage is incomplete; scoring was withheld. "
+                                "Offline mode does not request live OSM data."
+                            ),
+                            "score": None,
+                        }
                     else:
-                        offline_route["infrastructure_suitability"]["reason"] = (
-                            "Local context is complete, but the validated per-road feature "
-                            "vector and route-length aggregation adapter is not yet connected."
-                        )
+                        try:
+                            road_feature_data = build_route_road_feature_vectors(
+                                local_context["overpass_data"],
+                                offline_route["geometry"],
+                            )
+                            road_predictions = [
+                                predict_safety(
+                                    road["features"],
+                                    feature_semantics=road_feature_data["feature_semantics"],
+                                )
+                                for road in road_feature_data["roads"]
+                            ]
+                            aggregate_prediction = aggregate_road_predictions(
+                                road_feature_data,
+                                road_predictions,
+                            )
+                            per_road_predictions = [
+                                {
+                                    "osm_id": road["osm_id"],
+                                    "road_type": road["road_type"],
+                                    "matched_route_length_m": round(road["route_length_m"], 2),
+                                    "safety_score": prediction["safety_score"],
+                                    "safety_class": prediction["safety_class"],
+                                    "confidence": prediction["confidence"],
+                                }
+                                for road, prediction in zip(
+                                    road_feature_data["roads"],
+                                    road_predictions,
+                                )
+                            ]
+                            offline_route["osm_status"] = "ok"
+                            offline_route["osm_features"] = {
+                                "feature_semantics": road_feature_data["feature_semantics"],
+                                "ml_features": road_feature_data["route_features"],
+                                "safety_prediction": aggregate_prediction,
+                                "feature_contract": {
+                                    "route_length_m": round(road_feature_data["route_length_m"], 2),
+                                    "matched_route_length_m": round(road_feature_data["matched_route_length_m"], 2),
+                                    "coverage_fraction": road_feature_data["coverage_fraction"],
+                                    "matched_road_count": len(road_feature_data["roads"]),
+                                    "aggregation": "route_length_weighted_per_road_probabilities",
+                                },
+                                "per_road_predictions": per_road_predictions,
+                                "explanation": {
+                                    "positive_reasons": [
+                                        f"{len(road_feature_data['roads'])} supported road segment(s) matched to full route geometry",
+                                        "Model probabilities aggregated by matched route length",
+                                    ],
+                                    "caution_reasons": [
+                                        "Model labels are heuristic pseudo labels, not ground-truth safety observations",
+                                        "Local OSM snapshot freshness must be verified separately",
+                                    ],
+                                },
+                            }
+                            offline_route["infrastructure_suitability"] = {
+                                "status": "available",
+                                "label": aggregate_prediction["score_label"],
+                                "score": aggregate_prediction["safety_score"],
+                                "prediction": aggregate_prediction,
+                                "feature_semantics": road_feature_data["feature_semantics"],
+                            }
+                        except (FeatureSemanticsError, FeatureValidationError, ValueError) as score_error:
+                            offline_route["osm_status"] = "insufficient_data"
+                            offline_route["infrastructure_suitability"] = {
+                                "status": "insufficient_data",
+                                "reason": str(score_error),
+                                "score": None,
+                            }
                 except (LocalOSMContextError, ValueError, asyncio.TimeoutError) as context_error:
                     offline_route["osm_data_source"] = "unavailable"
                     offline_route["local_context"] = {
