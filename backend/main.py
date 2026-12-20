@@ -9,7 +9,7 @@ import os
 import threading
 import time
 import uuid
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -348,10 +348,16 @@ async def reverse_geocode_endpoint(
 @app.post("/api/routes", tags=["routes"])
 async def get_routes(
     request: RouteRequest,
+    response: Response,
     mode: Literal["online", "offline"] = Query(default="online"),
     algorithm: Literal["yen", "mps1999", "both"] = Query(default="both"),
     k: int = Query(default=3, ge=1, le=6),
 ) -> dict[str, Any]:
+
+    request_started = time.perf_counter()
+    request_id = uuid.uuid4().hex
+    response.headers["X-Request-ID"] = request_id
+    _log_route_stage(request_id, "request_started", request_started, status="started")
 
     if (
         request.start.latitude == request.destination.latitude
@@ -364,26 +370,46 @@ async def get_routes(
 
     if mode == "offline":
         try:
-            graph = load_offline_graph()
-            offline_result = build_offline_route_response(
-                graph,
-                origin_latitude=request.start.latitude,
-                origin_longitude=request.start.longitude,
-                destination_latitude=request.destination.latitude,
-                destination_longitude=request.destination.longitude,
-                algorithm=algorithm,
-                k=k,
+            offline_started = time.perf_counter()
+            offline_result = await _run_bounded_route_work(
+                _generate_offline_route_response,
+                request.start.latitude,
+                request.start.longitude,
+                request.destination.latitude,
+                request.destination.longitude,
+                algorithm,
+                k,
+                timeout_seconds=15.0,
             )
+            _log_route_stage(
+                request_id,
+                "offline_graph_routing",
+                offline_started,
+                route_count=len(offline_result.get("routes", [])),
+                algorithm=algorithm,
+            )
+            offline_deadline = asyncio.get_running_loop().time() + ROUTE_ENRICHMENT_BUDGET_SECONDS
             # Offline context lookup is strictly local. Missing or partial
             # coverage never triggers Overpass or silently assigns zero values.
             for offline_route in offline_result.get("routes", []):
                 try:
-                    local_context = await asyncio.wait_for(
-                        asyncio.to_thread(
-                            query_local_osm_context,
-                            offline_route["geometry"],
+                    context_started = time.perf_counter()
+                    local_context = await _run_bounded_route_work(
+                        query_local_osm_context,
+                        offline_route["geometry"],
+                        timeout_seconds=min(
+                            5.0,
+                            max(0.01, offline_deadline - asyncio.get_running_loop().time()),
                         ),
-                        timeout=2.0,
+                    )
+                    _log_route_stage(
+                        request_id,
+                        "offline_local_context",
+                        context_started,
+                        route_id=offline_route["route_id"],
+                        coverage_status=local_context["coverage_status"],
+                        element_count=local_context["returned_element_count"],
+                        deadline=offline_deadline,
                     )
                     offline_route["osm_data_source"] = "local_sqlite"
                     offline_route["local_context"] = {
@@ -406,20 +432,16 @@ async def get_routes(
                         }
                     else:
                         try:
-                            road_feature_data = build_route_road_feature_vectors(
-                                local_context["overpass_data"],
-                                offline_route["geometry"],
-                            )
-                            road_predictions = [
-                                predict_safety(
-                                    road["features"],
-                                    feature_semantics=road_feature_data["feature_semantics"],
+                            road_feature_data, road_predictions, aggregate_prediction = (
+                                await _run_bounded_route_work(
+                                    _build_and_predict_route_roads,
+                                    local_context["overpass_data"],
+                                    offline_route["geometry"],
+                                    timeout_seconds=max(
+                                        0.01,
+                                        offline_deadline - asyncio.get_running_loop().time(),
+                                    ),
                                 )
-                                for road in road_feature_data["roads"]
-                            ]
-                            aggregate_prediction = aggregate_road_predictions(
-                                road_feature_data,
-                                road_predictions,
                             )
                             per_road_predictions = [
                                 {
@@ -466,14 +488,26 @@ async def get_routes(
                                 "prediction": aggregate_prediction,
                                 "feature_semantics": road_feature_data["feature_semantics"],
                             }
-                        except (FeatureSemanticsError, FeatureValidationError, ValueError) as score_error:
+                        except (
+                            FeatureSemanticsError,
+                            FeatureValidationError,
+                            ValueError,
+                            _RouteWorkerTimeoutError,
+                            _RouteWorkerCapacityError,
+                        ) as score_error:
                             offline_route["osm_status"] = "insufficient_data"
                             offline_route["infrastructure_suitability"] = {
                                 "status": "insufficient_data",
                                 "reason": str(score_error),
                                 "score": None,
                             }
-                except (LocalOSMContextError, ValueError, asyncio.TimeoutError) as context_error:
+                except (
+                    LocalOSMContextError,
+                    ValueError,
+                    asyncio.TimeoutError,
+                    _RouteWorkerTimeoutError,
+                    _RouteWorkerCapacityError,
+                ) as context_error:
                     offline_route["osm_data_source"] = "unavailable"
                     offline_route["local_context"] = {
                         "status": "unavailable",
@@ -481,6 +515,15 @@ async def get_routes(
                         "complete_coverage": False,
                         "reason": str(context_error),
                     }
+            offline_result["request_id"] = request_id
+            _log_route_stage(
+                request_id,
+                "request_completed",
+                request_started,
+                status="ok",
+                routing_mode="offline",
+                route_count=len(offline_result.get("routes", [])),
+            )
             return offline_result
         except OfflineGraphUnavailable as exc:
             raise HTTPException(
@@ -516,6 +559,11 @@ async def get_routes(
             raise HTTPException(
                 status_code=422,
                 detail={"code": "offline_route_unavailable", "message": str(exc)},
+            ) from exc
+        except (_RouteWorkerTimeoutError, _RouteWorkerCapacityError) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail={"code": "offline_worker_unavailable", "message": str(exc)},
             ) from exc
 
     # ---------------------------------------------------------
