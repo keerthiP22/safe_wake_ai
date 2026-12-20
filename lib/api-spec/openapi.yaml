@@ -145,7 +145,7 @@ paths:
       operationId: getRoutes
       tags: [routes]
       summary: Generate and assess walking route alternatives
-      description: Uses ORS walking routes and mapped OSM infrastructure to calculate a pseudo-label-derived infrastructure suitability index. The index is not ground-truth safety or accident risk.
+      description: Generates ORS online alternatives or local Yen/MPS offline candidates. Mapped infrastructure is scored using per-road training-semantics features and route-length aggregation when coverage is complete. The pseudo-label-derived index is not ground-truth safety or accident risk.
       parameters:
         - name: mode
           in: query
@@ -181,6 +181,11 @@ paths:
       responses:
         "200":
           description: Online ORS alternatives or local Yen/MPS algorithm candidates with explicit navigation eligibility
+          headers:
+            X-Request-ID:
+              description: Opaque request correlation identifier also returned in the response body.
+              schema:
+                type: string
           content:
             application/json:
               schema:
@@ -646,6 +651,9 @@ components:
           $ref: "#/components/schemas/RouteDestination"
         destination_name:
           type: [string, "null"]
+        request_id:
+          type: string
+          description: Opaque request correlation identifier matching the X-Request-ID response header.
         routing_mode:
           type: string
           enum: [online, offline]
@@ -665,7 +673,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RouteAlternative"
-      required: [status, profile, route_count, destination, recommended_route_id, recommendation, routes]
+      required: [status, profile, route_count, destination, recommended_route_id, recommendation, routes, request_id]
 
     NearbyPlace:
       type: object
