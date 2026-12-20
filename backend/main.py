@@ -1,6 +1,6 @@
 """FastAPI backend for the Safe Pedestrian Route project."""
 
-from typing import Any
+from typing import Any, Literal
 import asyncio
 import json
 import os
@@ -63,6 +63,8 @@ class Coordinates(BaseModel):
 class RouteRequest(BaseModel):
     start: Coordinates
     destination: Coordinates
+    start_name: str | None = Field(default=None, max_length=200)
+    destination_name: str | None = Field(default=None, max_length=200)
 
 
 @app.get("/api/health", tags=["health"])
@@ -165,7 +167,25 @@ async def reverse_geocode_endpoint(
 @app.post("/api/routes", tags=["routes"])
 async def get_routes(
     request: RouteRequest,
+    mode: Literal["online", "offline"] = Query(default="online"),
+    algorithm: Literal["yen", "mps1999"] = Query(default="yen"),
 ) -> dict[str, Any]:
+
+    if mode == "offline":
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "offline_routing_not_configured",
+                "message": (
+                    "Offline routing is not available in this deployed branch. "
+                    "The offline graph and Yen/MPS routing modules have not been "
+                    "integrated here. Select online routing to use OpenRouteService."
+                ),
+                "routing_mode": "offline",
+                "requested_algorithm": algorithm,
+                "available_modes": ["online"],
+            },
+        )
 
     if (
         request.start.latitude == request.destination.latitude
@@ -936,6 +956,8 @@ async def get_routes(
     return {
     "status": "ok",
     "profile": "foot-walking",
+    "routing_mode": "online",
+    "routing_algorithm": "ors_alternatives",
     "route_count": len(routes),
 
     "destination": {
