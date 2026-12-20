@@ -699,22 +699,19 @@ def _estimate_intersections(
         if usage_count >= 3
     )
 
+
 # Nearby place search ---------------------------------------------------------
 
-NEARBY_CATEGORY_TAGS: dict[str, tuple[str, ...]] = {
-    "hospital": ("amenity=hospital", "amenity=clinic"),
-    "clinic": ("amenity=clinic", "amenity=doctors"),
-    "pharmacy": ("amenity=pharmacy",),
-    "restaurant": ("amenity=restaurant", "amenity=fast_food", "amenity=cafe"),
-    "cafe": ("amenity=cafe",),
-    "bank": ("amenity=bank",),
-    "atm": ("amenity=atm",),
-    "police": ("amenity=police",),
-    "supermarket": ("shop=supermarket",),
-    "grocery": ("shop=supermarket", "shop=convenience"),
-    "bus stop": ("highway=bus_stop",),
-    "fuel": ("amenity=fuel",),
-}
+NEARBY_POI_TAG_KEYS = (
+    "amenity",
+    "shop",
+    "healthcare",
+    "tourism",
+    "railway",
+    "highway",
+    "public_transport",
+    "leisure",
+)
 
 
 def _haversine_distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -731,39 +728,30 @@ def _haversine_distance_m(lat1: float, lon1: float, lat2: float, lon2: float) ->
 async def search_nearby_places(
     latitude: float,
     longitude: float,
-    category: str,
     radius_m: int = 1500,
-    limit: int = 30,
+    limit: int = 100,
 ) -> list[dict[str, Any]]:
-    """Search nearby OSM places with a bounded, category-specific Overpass query."""
-    import re
-
+    """Return named nearby OSM POIs; callers can filter by OSM category/type."""
     if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
         raise OSMError("Coordinates are outside valid latitude/longitude ranges.")
-    if not (100 <= radius_m <= 5000):
-        raise OSMError("Search radius must be between 100 and 5000 metres.")
-    if not (1 <= limit <= 100):
-        raise OSMError("Search limit must be between 1 and 100.")
+    if not (250 <= radius_m <= 5000):
+        raise OSMError("Search radius must be between 250 and 5000 metres.")
+    if not (1 <= limit <= 200):
+        raise OSMError("Search limit must be between 1 and 200.")
 
-    normalized = re.sub(r"\\s+", " ", category.strip().lower())
-    if not normalized:
-        raise OSMError("A nearby place category is required.")
-
-    tag_filters = NEARBY_CATEGORY_TAGS.get(normalized)
-    if tag_filters is None:
-        raise OSMError(f"Unsupported nearby category: {normalized}")
-
-    selectors = []
-    for item in tag_filters:
-        key, value = item.split("=", 1)
-        selectors.extend([
-            f'node["{key}"="{value}"](around:{radius_m},{latitude:.6f},{longitude:.6f});',
-            f'way["{key}"="{value}"](around:{radius_m},{latitude:.6f},{longitude:.6f});',
-        ])
-
-    query = "[out:json][timeout:12];\\n(\\n" + "\\n".join(selectors) + "\\n);\\nout center tags;"
-    headers = {"User-Agent": "SafeWalkAI/0.2 (student pedestrian routing project)"}
-
+    selectors = [
+        f'nwr["name"]["{key}"](around:{radius_m},{latitude:.6f},{longitude:.6f});'
+        for key in NEARBY_POI_TAG_KEYS
+    ]
+    query = (
+        "[out:json][timeout:12];\\n(\\n"
+        + "\\n".join(selectors)
+        + "\\n);\\nout center tags;"
+    )
+    headers = {
+        "User-Agent": "SafeWalkAI/0.2 (student pedestrian routing project)",
+        "Accept": "application/json",
+    }
     endpoints = (
         OVERPASS_URL,
         "https://overpass.kumi.systems/api/interpreter",
@@ -776,12 +764,18 @@ async def search_nearby_places(
                 timeout=httpx.Timeout(15.0, connect=4.0),
                 limits=httpx.Limits(max_connections=4, max_keepalive_connections=2),
             ) as client:
-                response = await client.post(endpoint, data={"data": query}, headers=headers)
+                response = await client.post(
+                    endpoint,
+                    data={"data": query},
+                    headers=headers,
+                )
                 response.raise_for_status()
                 payload = response.json()
+
             elements = payload.get("elements")
             if not isinstance(elements, list):
                 raise OSMError("Overpass returned an invalid nearby-search response.")
+
             results: list[dict[str, Any]] = []
             seen: set[tuple[str, int]] = set()
             for element in elements:
@@ -795,35 +789,49 @@ async def search_nearby_places(
                 if identity in seen:
                     continue
                 seen.add(identity)
+
                 tags = element.get("tags") or {}
                 if not isinstance(tags, dict):
                     continue
                 center = element.get("center") or {}
-                lat = element.get("lat", center.get("lat"))
-                lon = element.get("lon", center.get("lon"))
                 try:
-                    lat, lon = float(lat), float(lon)
+                    place_lat = float(element.get("lat", center.get("lat")))
+                    place_lon = float(element.get("lon", center.get("lon")))
                 except (TypeError, ValueError):
                     continue
+
                 name = tags.get("name") or tags.get("name:en") or tags.get("brand")
                 if not name:
                     continue
-                distance = _haversine_distance_m(latitude, longitude, lat, lon)
+
+                category = next(
+                    (key for key in NEARBY_POI_TAG_KEYS if tags.get(key) is not None),
+                    None,
+                )
+                if category is None:
+                    continue
+
+                distance_m = _haversine_distance_m(
+                    latitude, longitude, place_lat, place_lon
+                )
                 results.append({
                     "place_name": str(name),
-                    "latitude": lat,
-                    "longitude": lon,
-                    "distance_m": round(distance, 1),
-                    "category": next((key for key in ("amenity", "shop", "highway") if key in tags), None),
-                    "type": next((tags[key] for key in ("amenity", "shop", "highway") if key in tags), None),
+                    "latitude": place_lat,
+                    "longitude": place_lon,
+                    "distance_m": round(distance_m, 1),
+                    "distance_km": round(distance_m / 1000, 3),
+                    "category": category,
+                    "type": str(tags[category]),
+                    "tags": tags,
                     "osm_type": element_type,
                     "osm_id": element_id,
                     "source": "OpenStreetMap",
                 })
+
             results.sort(key=lambda item: item["distance_m"])
             return results[:limit]
+
         except (httpx.HTTPError, ValueError, OSMError) as exc:
             last_error = exc
-            continue
 
     raise OSMError(f"Nearby places provider is unavailable: {last_error}") from last_error
