@@ -85,9 +85,11 @@ class ModeAndContextEndpointTests(unittest.TestCase):
             "probabilities": {"low": 0.1, "medium": 0.2, "high": 0.7},
         }
 
-        with patch("backend.main.load_offline_graph", return_value=graph), \\
-             patch("backend.main.query_local_osm_context", return_value=local_context), \\
-             patch("backend.main.predict_safety", return_value=prediction) as predict:
+        with (
+            patch("backend.main.load_offline_graph", return_value=graph),
+            patch("backend.main.query_local_osm_context", return_value=local_context),
+            patch("backend.main.predict_safety", return_value=prediction) as predict,
+        ):
             response = self.client.post(
                 "/api/routes?mode=offline&algorithm=yen&k=1",
                 json={
