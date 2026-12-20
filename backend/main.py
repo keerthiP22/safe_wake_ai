@@ -958,6 +958,21 @@ async def get_routes(
     "profile": "foot-walking",
     "routing_mode": "online",
     "routing_algorithm": "ors_alternatives",
+    "origin": {
+        "requested_name": request.start_name,
+        "requested": {
+            "latitude": request.start.latitude,
+            "longitude": request.start.longitude,
+        },
+        "resolved": {
+            "latitude": request.start.latitude,
+            "longitude": request.start.longitude,
+        },
+        "snap_distance_m": 0.0,
+        "adjusted": False,
+        "warning": None,
+    },
+    "destination_name": request.destination_name,
     "route_count": len(routes),
 
     "destination": {
@@ -992,3 +1007,124 @@ async def get_routes(
 
     "routes": routes,
 }
+
+# Contextual camera/video routes are intentionally unavailable until an
+# authorised source registry and source adapter are configured. These
+# endpoints return explicit "no evidence" states rather than fabricated
+# camera coverage or sample activity.
+@app.post("/api/context/routes/{route_id}/assessment", tags=["context"])
+async def contextual_route_assessment(route_id: str) -> dict[str, Any]:
+    return {
+        "route_id": route_id,
+        "status": "unavailable",
+        "assessment_type": "camera_coverage_and_recent_activity",
+        "camera_coverage": {
+            "status": "not_configured",
+            "verified_camera_count": 0,
+            "route_camera_count": 0,
+            "covered_segment_count": 0,
+            "total_segment_count": 0,
+            "covered_segments": [],
+            "uncovered_segments": [],
+            "camera_locations": [],
+            "segments": [],
+        },
+        "monitoring": {
+            "status": "unavailable",
+            "session_id": None,
+            "can_start": False,
+            "reason": "No verified, authorised camera registry and live source adapter are configured.",
+        },
+        "activity_by_camera": [],
+        "warnings": [{
+            "segment_id": None,
+            "segment_index": None,
+            "codes": ["camera_registry_not_configured", "no_live_camera_evidence"],
+        }],
+        "evidence_freshness": "unavailable",
+        "data_sufficiency": "insufficient",
+        "route_context_confidence": None,
+        "safety_score": None,
+    }
+
+
+@app.post("/api/context/routes/{route_id}/monitoring", tags=["context"])
+async def start_contextual_route_monitoring(route_id: str) -> dict[str, Any]:
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "code": "authorised_camera_source_unavailable",
+            "message": "Route monitoring cannot start because no verified authorised camera source is configured.",
+            "route_id": route_id,
+        },
+    )
+
+
+@app.get("/api/context/monitoring/{session_id}", tags=["context"])
+async def get_contextual_monitoring_session(session_id: str) -> dict[str, Any]:
+    raise HTTPException(
+        status_code=404,
+        detail={"code": "monitoring_session_not_found", "message": "No live monitoring session exists.", "session_id": session_id},
+    )
+
+
+@app.post("/api/context/monitoring/{session_id}/stop", tags=["context"])
+async def stop_contextual_monitoring_session(session_id: str) -> dict[str, Any]:
+    raise HTTPException(
+        status_code=404,
+        detail={"code": "monitoring_session_not_found", "message": "No live monitoring session exists.", "session_id": session_id},
+    )
+
+
+def _demo_unavailable_config() -> dict[str, Any]:
+    return {
+        "mode": "TEST/DEMO",
+        "demo_id": "local_clip_demo",
+        "label": "Local TEST/DEMO video analysis",
+        "available": False,
+        "status": "not_configured",
+        "sample_id": "",
+        "source_attribution": "",
+        "license": "",
+        "license_url": "",
+        "source_page": "",
+        "disclaimer": "No local demo clip, model weights or configured detector are available in this repository environment.",
+        "route_id": "synthetic_demo_route",
+        "route_label": "Synthetic demonstration route (not a real route)",
+        "interval_seconds": 5,
+        "frame_stride": 5,
+        "unavailable_reason": "The allowlisted demo clip and compatible YOLO/ByteTrack model assets have not been configured.",
+    }
+
+
+@app.get("/api/context/demo/config", tags=["context"])
+async def get_context_demo_config() -> dict[str, Any]:
+    return _demo_unavailable_config()
+
+
+@app.post("/api/context/demo/monitoring", tags=["context"])
+async def start_context_demo_monitoring() -> dict[str, Any]:
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "code": "local_demo_source_unavailable",
+            "message": "TEST/DEMO processing cannot start because no allowlisted local clip and compatible detector weights are configured.",
+            "demo": _demo_unavailable_config(),
+        },
+    )
+
+
+@app.get("/api/context/demo/monitoring/{session_id}", tags=["context"])
+async def get_context_demo_session(session_id: str) -> dict[str, Any]:
+    raise HTTPException(
+        status_code=404,
+        detail={"code": "demo_session_not_found", "message": "No TEST/DEMO session exists.", "session_id": session_id},
+    )
+
+
+@app.post("/api/context/demo/monitoring/{session_id}/stop", tags=["context"])
+async def stop_context_demo_session(session_id: str) -> dict[str, Any]:
+    raise HTTPException(
+        status_code=404,
+        detail={"code": "demo_session_not_found", "message": "No TEST/DEMO session exists.", "session_id": session_id},
+    )
