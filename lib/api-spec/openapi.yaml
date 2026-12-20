@@ -150,7 +150,7 @@ paths:
         - name: mode
           in: query
           required: false
-          description: Online ORS routing is available. Offline mode is explicitly rejected until a local graph and routing implementation are configured.
+          description: Online ORS routing uses OpenRouteService. Offline mode requires a validated local GraphML walking graph and makes no network requests.
           schema:
             type: string
             enum: [online, offline]
@@ -161,8 +161,17 @@ paths:
           description: Requested local routing algorithm. Used only with offline mode.
           schema:
             type: string
-            enum: [yen, mps1999]
-            default: yen
+            enum: [yen, mps1999, both]
+            default: both
+        - name: k
+          in: query
+          required: false
+          description: Maximum candidate count per requested offline algorithm.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 6
+            default: 3
       requestBody:
         required: true
         content:
@@ -171,7 +180,7 @@ paths:
               $ref: "#/components/schemas/RouteRequest"
       responses:
         "200":
-          description: Online route alternatives and infrastructure assessment
+          description: Online ORS alternatives or local Yen/MPS algorithm candidates with explicit navigation eligibility
           content:
             application/json:
               schema:
@@ -182,8 +191,26 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CapabilityUnavailableError"
+        "422":
+          description: Offline endpoint is outside local graph coverage or offline candidate is unavailable
+        "400":
+          description: Invalid offline route parameters
         "502":
           description: ORS or destination resolution provider failed
+
+  /routing/capabilities:
+    get:
+      operationId: getRoutingCapabilities
+      tags: [routes]
+      summary: Report actual online, offline and contextual capability readiness
+      responses:
+        "200":
+          description: Capability state and missing asset details
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
 
   /context/routes/{route_id}/assessment:
     post:
