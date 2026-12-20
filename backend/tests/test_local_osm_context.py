@@ -10,6 +10,7 @@ from shapely import wkb
 
 from backend.local_osm_context import (
     LocalOSMContextError,
+    _validate_schema,
     query_local_osm_context,
 )
 
@@ -43,6 +44,44 @@ class LocalOSMContextTests(unittest.TestCase):
     def tearDown(self):
         self.connection.close()
         self.temp.cleanup()
+
+    def test_accepts_builder_schema_with_compact_rtree_column_names(self):
+        path = Path(self.temp.name) / "builder-schema.sqlite"
+        connection = sqlite3.connect(path)
+        connection.row_factory = sqlite3.Row
+        try:
+            connection.executescript("""
+                CREATE TABLE feature_records (
+                    feature_id INTEGER PRIMARY KEY,
+                    category TEXT NOT NULL,
+                    element_type TEXT NOT NULL,
+                    osm_numeric_id TEXT NOT NULL,
+                    osm_id TEXT NOT NULL,
+                    geometry_type TEXT NOT NULL,
+                    geometry_wkb BLOB NOT NULL,
+                    tags_json TEXT NOT NULL,
+                    source_attributes_json TEXT NOT NULL,
+                    minx REAL NOT NULL, miny REAL NOT NULL,
+                    maxx REAL NOT NULL, maxy REAL NOT NULL
+                );
+                CREATE VIRTUAL TABLE feature_rtree USING rtree(
+                    feature_id, minx, maxx, miny, maxy
+                );
+                CREATE TABLE metadata (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+                CREATE TABLE source_manifest (
+                    category TEXT PRIMARY KEY,
+                    bbox_wsen_json TEXT
+                );
+            """)
+            schema = _validate_schema(connection, path)
+            self.assertEqual(schema["record_id"], "feature_id")
+            self.assertEqual(schema["rtree_id"], "feature_id")
+            self.assertEqual(schema["rtree_min_x"], "minx")
+            self.assertEqual(schema["rtree_max_x"], "maxx")
+            self.assertEqual(schema["rtree_min_y"], "miny")
+            self.assertEqual(schema["rtree_max_y"], "maxy")
+        finally:
+            connection.close()
 
     def _insert(self, category, element_type, osm_id, geometry, tags):
         bounds = geometry.bounds
