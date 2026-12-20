@@ -133,6 +133,8 @@ class LocalOSMContextTests(unittest.TestCase):
         self.assertEqual(road["type"], "way")
         self.assertEqual(len(road["geometry"]), 2)
         self.assertEqual(result["provenance"]["snapshot_timestamp"], None)
+        self.assertEqual(len(result["provenance"]["sha256"]), 64)
+        self.assertFalse(result["provenance"]["source_manifest_present"])
 
     def test_polygon_geometry_is_preserved_without_synthetic_area_tag(self):
         self._coverage()
