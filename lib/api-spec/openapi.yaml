@@ -14,6 +14,8 @@ tags:
     description: Health operations
   - name: routes
     description: Route operations
+  - name: search
+    description: Place search operations
 
 paths:
   /health:
@@ -29,6 +31,60 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /nearby:
+    get:
+      operationId: nearbyPlaces
+      tags: [search]
+      summary: Search nearby named OpenStreetMap points of interest
+      description: |
+        Returns named nearby OSM points of interest sorted by straight-line
+        distance. Results can be filtered by OSM category and type by the caller.
+        Public Overpass providers may be unavailable or rate limited.
+      parameters:
+        - name: latitude
+          in: query
+          required: true
+          schema:
+            type: number
+            minimum: -90
+            maximum: 90
+        - name: longitude
+          in: query
+          required: true
+          schema:
+            type: number
+            minimum: -180
+            maximum: 180
+        - name: radius_m
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 250
+            maximum: 5000
+            default: 1500
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+      responses:
+        "200":
+          description: Nearby places found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NearbySearchResponse"
+        "422":
+          description: Invalid coordinates or search parameters
+        "502":
+          description: Nearby OSM provider failed
+        "504":
+          description: Nearby search timed out
 
   /routes:
     post:
@@ -52,6 +108,70 @@ paths:
 
 components:
   schemas:
+    NearbyPlace:
+      type: object
+      properties:
+        place_name:
+          type: string
+        latitude:
+          type: number
+        longitude:
+          type: number
+        distance_m:
+          type: number
+        distance_km:
+          type: number
+        category:
+          type: string
+        type:
+          type: string
+        tags:
+          type: object
+          additionalProperties: true
+        osm_type:
+          type: string
+        osm_id:
+          type: integer
+        source:
+          type: string
+      required:
+        - place_name
+        - latitude
+        - longitude
+        - distance_m
+        - distance_km
+        - category
+        - type
+        - osm_type
+        - osm_id
+        - source
+
+    NearbySearchResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/NearbyPlace"
+        count:
+          type: integer
+        radius_m:
+          type: integer
+        center:
+          $ref: "#/components/schemas/Coordinates"
+        source:
+          type: string
+      required:
+        - status
+        - results
+        - count
+        - radius_m
+        - center
+        - source
+
     HealthStatus:
       type: object
       description: Availability status of the backend service
