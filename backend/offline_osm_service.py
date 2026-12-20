@@ -320,12 +320,26 @@ def build_offline_route_response(
         "routing_algorithm": algorithm,
         "route_count": len(route_records),
         "navigable_route_count": len(eligible),
-        "origin": {key: value for key, value in origin.items() if key != "node"},
+        "origin": {
+            "requested_name": None,
+            "requested": origin["requested"],
+            "resolved": origin["resolved"],
+            "snap_distance_m": origin["snap_distance_m"],
+            "adjusted": origin["adjusted"],
+            "warning": (
+                f"Origin snapped {origin[\"snap_distance_m\"]:.1f} m to the local pedestrian graph."
+                if origin["adjusted"] else None
+            ),
+        },
         "destination": {
             "requested": destination["requested"],
             "resolved": destination["resolved"],
             "snap_distance_m": destination["snap_distance_m"],
             "adjusted": destination["adjusted"],
+            "adjustment_reason": (
+                f"Destination snapped {destination[\"snap_distance_m\"]:.1f} m to the local pedestrian graph."
+                if destination["adjusted"] else None
+            ),
         },
         "recommended_route_id": recommended["route_id"] if recommended else None,
         "recommendation": ({
