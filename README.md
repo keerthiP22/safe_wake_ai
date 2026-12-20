@@ -54,7 +54,25 @@ pnpm install
 pnpm --filter @workspace/safe-pedestrian-route run dev
 ```
 
-The checked-in `artifacts/safe-pedestrian-route/src/pages/home.tsx` is the current repository frontend source. Verify it against the local/deployed prototype before describing the repository as feature-complete; it may not contain every feature present in a newer local working copy.
+The checked-in `artifacts/safe-pedestrian-route/src/pages/home.tsx` is the dashboard synced from the December 20 local working copy. It uses Leaflet for map display, OpenStreetMap search, route alternatives, infrastructure explanations, and opt-in browser GPS journey progress. Browser GPS is foreground/page-session tracking; it is not guaranteed to continue when the browser is closed or the device is locked.
+
+## Actual capability status
+
+| Capability | Current repository status |
+|---|---|
+| Online walking routes | Available through ORS; requires `ORS_API_KEY` |
+| Exact place search | Available through OSM Nominatim |
+| Nearby category search | Available through bounded Overpass query, fallback and cache |
+| Route infrastructure assessment | Available where Overpass data can be retrieved; the model score is a pseudo-label-derived infrastructure suitability index |
+| Map dashboard | Available; default OSM tile source requires internet unless a local tile server is configured |
+| Browser journey tracking | Opt-in while the page is active; GPS fixes are not persisted in journey snapshots |
+| Offline place search | Bundled known-place index plus optional `public/data/offline_places.json`; this is not full offline routing |
+| Offline route generation | **Not configured in this repository branch**; missing local graph asset and offline service modules |
+| Yen / MPS route comparison | **Not available in the current backend branch**; offline graph and algorithm implementation must be restored and tested |
+| Camera coverage / live contextual monitoring | **Unavailable**; no verified authorised camera registry or live source adapter is configured |
+| Local video TEST/DEMO | **Unavailable**; no allowlisted clip and compatible detector assets are configured |
+
+The UI exposes the offline routing option for continuity with the local product design, but the backend deliberately returns HTTP 409 with `offline_routing_not_configured` instead of silently substituting online ORS routes. Likewise, contextual endpoints return explicit empty/unavailable evidence; they do not fabricate camera coverage or activity.
 
 ## API endpoints
 
