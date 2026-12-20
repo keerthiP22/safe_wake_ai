@@ -88,6 +88,10 @@ python ml/train_model.py
 
 The target labels are generated from infrastructure heuristics. Do not describe them as accident, crime, or observed safety outcomes. Real-world validation requires independently labelled pedestrian safety observations and an evaluation design that avoids spatial leakage between nearby roads.
 
+## Feature scoring notes
+
+The training script and route-time inference now share scalar encoders for road type, surface, foot access, explicit lighting and width. Route-time inputs are aggregated from OSM distributions, so the aggregated values are still approximations of per-road training rows. Missing or incomplete OSM coverage must remain visible and the model output must not be interpreted as observed safety risk.
+
 ## Known work still required
 
 - Reconcile the checked-in frontend with the newer local prototype so the deployed app and repository contain the same implementation.
