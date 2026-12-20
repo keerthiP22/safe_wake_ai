@@ -38,6 +38,11 @@ from backend.destination_resolver import (
     find_destination_candidates,
 )
 from backend.k_shortest_paths import RouteAlgorithmError
+from backend.local_osm_context import (
+    LocalOSMContextError,
+    configured_database_path,
+    query_local_osm_context,
+)
 from backend.offline_osm_service import (
     EndpointOutsideGraph,
     OfflineGraphUnavailable,
@@ -230,7 +235,7 @@ async def get_routes(
     if mode == "offline":
         try:
             graph = load_offline_graph()
-            return build_offline_route_response(
+            offline_result = build_offline_route_response(
                 graph,
                 origin_latitude=request.start.latitude,
                 origin_longitude=request.start.longitude,
@@ -239,6 +244,48 @@ async def get_routes(
                 algorithm=algorithm,
                 k=k,
             )
+            # Offline context lookup is strictly local. Missing or partial
+            # coverage never triggers Overpass or silently assigns zero values.
+            for offline_route in offline_result.get("routes", []):
+                try:
+                    local_context = await asyncio.wait_for(
+                        asyncio.to_thread(
+                            query_local_osm_context,
+                            offline_route["geometry"],
+                        ),
+                        timeout=2.0,
+                    )
+                    offline_route["osm_data_source"] = "local_sqlite"
+                    offline_route["local_context"] = {
+                        "status": local_context["status"],
+                        "coverage_status": local_context["coverage_status"],
+                        "complete_coverage": local_context["complete_coverage"],
+                        "coverage_by_category": local_context["coverage_by_category"],
+                        "returned_element_count": local_context["returned_element_count"],
+                        "provenance": local_context["provenance"],
+                    }
+                    offline_route["osm_status"] = (
+                        "available" if local_context["complete_coverage"] else "incomplete"
+                    )
+                    if not local_context["complete_coverage"]:
+                        offline_route["infrastructure_suitability"]["reason"] = (
+                            "Local context coverage is incomplete; scoring was withheld. "
+                            "Offline mode does not request live OSM data."
+                        )
+                    else:
+                        offline_route["infrastructure_suitability"]["reason"] = (
+                            "Local context is complete, but the validated per-road feature "
+                            "vector and route-length aggregation adapter is not yet connected."
+                        )
+                except (LocalOSMContextError, ValueError, asyncio.TimeoutError) as context_error:
+                    offline_route["osm_data_source"] = "unavailable"
+                    offline_route["local_context"] = {
+                        "status": "unavailable",
+                        "coverage_status": "unknown",
+                        "complete_coverage": False,
+                        "reason": str(context_error),
+                    }
+            return offline_result
         except OfflineGraphUnavailable as exc:
             raise HTTPException(
                 status_code=409,
@@ -410,13 +457,44 @@ async def get_routes(
             # OSM
             # -------------------------------------------------
 
-            raw_osm = await query_route_features(
-                geometry=geometry,
-            )
+            local_context_metadata = None
+            raw_osm = None
+            # Prefer the local context index only when every required category
+            # fully covers the route corridor. Never mix partial local rows
+            # into live OSM results.
+            database_path = configured_database_path()
+            if database_path.is_file():
+                try:
+                    local_context = await asyncio.wait_for(
+                        asyncio.to_thread(query_local_osm_context, geometry),
+                        timeout=2.0,
+                    )
+                    local_context_metadata = {
+                        "status": local_context["coverage_status"],
+                        "complete_coverage": local_context["complete_coverage"],
+                        "coverage_by_category": local_context["coverage_by_category"],
+                        "returned_element_count": local_context["returned_element_count"],
+                        "provenance": local_context["provenance"],
+                    }
+                    if local_context["complete_coverage"]:
+                        raw_osm = local_context["overpass_data"]
+                        osm_data_source = "local_sqlite"
+                    else:
+                        osm_data_source = "openstreetmap_overpass"
+                except (LocalOSMContextError, ValueError, asyncio.TimeoutError) as local_error:
+                    local_context_metadata = {
+                        "status": "unavailable",
+                        "complete_coverage": False,
+                        "reason": str(local_error),
+                    }
+                    osm_data_source = "openstreetmap_overpass"
+            else:
+                osm_data_source = "openstreetmap_overpass"
 
-            osm_features = extract_route_features(
-                raw_osm
-            )
+            if raw_osm is None:
+                raw_osm = await query_route_features(geometry=geometry)
+
+            osm_features = extract_route_features(raw_osm)
 
             # -------------------------------------------------
             # ROAD TYPES
@@ -812,6 +890,8 @@ async def get_routes(
                 [],
             ),
             "osm_status": osm_status,
+            "osm_data_source": osm_data_source if osm_status == "ok" else "unavailable",
+            "osm_context_coverage": local_context_metadata,
             "osm_features": osm_features,
         }
 
