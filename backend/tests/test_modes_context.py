@@ -10,7 +10,7 @@ class ModeAndContextEndpointTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
 
-    def test_offline_yen_mode_is_explicitly_rejected_until_graph_is_configured(self):
+    def test_offline_mode_reports_missing_graph_without_silent_online_fallback(self):
         response = self.client.post(
             "/api/routes?mode=offline&algorithm=yen",
             json={
@@ -20,7 +20,7 @@ class ModeAndContextEndpointTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 409)
         detail = response.json()["detail"]
-        self.assertEqual(detail["code"], "offline_routing_not_configured")
+        self.assertEqual(detail["code"], "offline_graph_unavailable")
         self.assertIn("Yen/MPS", detail["message"])
         self.assertEqual(detail["available_modes"], ["online"])
 
