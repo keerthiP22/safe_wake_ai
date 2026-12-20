@@ -254,6 +254,7 @@ class SharedFeatureScoringTests(unittest.TestCase):
             score_surface_value,
             score_width_value,
             weighted_score_distribution,
+            weighted_surface_score,
         )
 
         self.assertEqual(score_surface_value("__missing__"), 0.5)
@@ -266,7 +267,7 @@ class SharedFeatureScoringTests(unittest.TestCase):
             0.75,
         )
         self.assertAlmostEqual(
-            osm_service_weighted_surface({"asphalt": 1, "__missing__": 1}),
+            weighted_surface_score({"asphalt": 1, "__missing__": 1}),
             0.75,
         )
 
