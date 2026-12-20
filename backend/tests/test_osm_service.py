@@ -1,0 +1,202 @@
+"""Unit tests for nearby OSM search and route feature extraction."""
+
+import unittest
+from unittest.mock import patch
+
+import httpx
+
+from backend import osm_service
+
+
+class _FakeResponse:
+    def __init__(self, payload=None, status_code=200):
+        self._payload = payload or {"elements": []}
+        self.status_code = status_code
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            request = httpx.Request("POST", "https://overpass.example/api/interpreter")
+            response = httpx.Response(self.status_code, request=request)
+            raise httpx.HTTPStatusError(
+                f"HTTP {self.status_code}",
+                request=request,
+                response=response,
+            )
+
+    def json(self):
+        return self._payload
+
+
+class _FakeClient:
+    def __init__(self, responses, calls):
+        self.responses = responses
+        self.calls = calls
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+    async def post(self, url, **kwargs):
+        self.calls.append((url, kwargs))
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+
+class NearbySearchTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        osm_service._NEARBY_CACHE.clear()
+
+    async def test_invalid_coordinates_are_rejected_before_network_call(self):
+        with patch("backend.osm_service.httpx.AsyncClient") as client:
+            with self.assertRaises(osm_service.OSMError):
+                await osm_service.search_nearby_places(91, 77.6)
+            client.assert_not_called()
+
+    async def test_invalid_radius_is_rejected(self):
+        with self.assertRaises(osm_service.OSMError):
+            await osm_service.search_nearby_places(12.97, 77.6, radius_m=100)
+
+    async def test_normalizes_and_sorts_named_places(self):
+        payload = {
+            "elements": [
+                {
+                    "type": "way",
+                    "id": 2,
+                    "center": {"lat": 12.9710, "lon": 77.6010},
+                    "tags": {"name": "Far Clinic", "amenity": "clinic"},
+                },
+                {
+                    "type": "node",
+                    "id": 1,
+                    "lat": 12.9701,
+                    "lon": 77.6001,
+                    "tags": {"name": "City Hospital", "amenity": "hospital"},
+                },
+                {
+                    "type": "node",
+                    "id": 3,
+                    "lat": 12.9702,
+                    "lon": 77.6002,
+                    "tags": {"amenity": "hospital"},
+                },
+                {
+                    "type": "node",
+                    "id": 4,
+                    "tags": {"name": "No coordinates", "amenity": "hospital"},
+                },
+                {
+                    "type": "node",
+                    "id": 1,
+                    "lat": 12.9701,
+                    "lon": 77.6001,
+                    "tags": {"name": "Duplicate", "amenity": "hospital"},
+                },
+            ]
+        }
+        calls = []
+        fake_client = _FakeClient([_FakeResponse(payload)], calls)
+
+        with patch("backend.osm_service.httpx.AsyncClient", return_value=fake_client):
+            results = await osm_service.search_nearby_places(
+                12.97, 77.6, radius_m=1500, limit=20
+            )
+
+        self.assertEqual([item["place_name"] for item in results], ["City Hospital", "Far Clinic"])
+        self.assertEqual(results[0]["category"], "amenity")
+        self.assertEqual(results[0]["type"], "hospital")
+        self.assertGreaterEqual(results[0]["distance_m"], 0)
+        self.assertEqual(len(calls), 1)
+
+    async def test_provider_fallback_is_used_after_http_error(self):
+        payload = {
+            "elements": [
+                {
+                    "type": "node",
+                    "id": 9,
+                    "lat": 12.971,
+                    "lon": 77.601,
+                    "tags": {"name": "Central Pharmacy", "amenity": "pharmacy"},
+                }
+            ]
+        }
+        calls = []
+        fake_client = _FakeClient(
+            [_FakeResponse(status_code=503), _FakeResponse(payload)],
+            calls,
+        )
+
+        with patch("backend.osm_service.httpx.AsyncClient", return_value=fake_client):
+            results = await osm_service.search_nearby_places(
+                12.97, 77.6, radius_m=1500, limit=20
+            )
+
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(results[0]["place_name"], "Central Pharmacy")
+        self.assertIn("overpass.kumi.systems", calls[1][0])
+
+    async def test_successful_results_are_cached(self):
+        payload = {
+            "elements": [
+                {
+                    "type": "node",
+                    "id": 11,
+                    "lat": 12.971,
+                    "lon": 77.601,
+                    "tags": {"name": "Test Bank", "amenity": "bank"},
+                }
+            ]
+        }
+        calls = []
+        fake_client = _FakeClient([_FakeResponse(payload)], calls)
+
+        with patch("backend.osm_service.httpx.AsyncClient", return_value=fake_client):
+            first = await osm_service.search_nearby_places(12.97, 77.6)
+            second = await osm_service.search_nearby_places(12.97, 77.6)
+
+        self.assertEqual(first, second)
+        self.assertEqual(len(calls), 1)
+
+
+class RouteFeatureExtractionTests(unittest.TestCase):
+    def test_extracts_sidewalk_crossing_and_road_type_counts(self):
+        data = {
+            "elements": [
+                {
+                    "type": "way",
+                    "id": 1,
+                    "nodes": [1, 2, 3],
+                    "tags": {
+                        "highway": "residential",
+                        "sidewalk": "both",
+                        "surface": "asphalt",
+                        "width": "5",
+                    },
+                },
+                {
+                    "type": "node",
+                    "id": 4,
+                    "tags": {"highway": "crossing"},
+                },
+                {
+                    "type": "way",
+                    "id": 2,
+                    "nodes": [2, 3, 4],
+                    "tags": {"highway": "footway", "footway": "crossing"},
+                },
+            ]
+        }
+
+        result = osm_service.extract_route_features(data)
+
+        self.assertEqual(result["crossing_count"], 2)
+        self.assertEqual(result["road_type_distribution"]["local"], 1)
+        self.assertEqual(result["sidewalk_coverage"], 1.0)
+        self.assertEqual(result["road_width_mean_m"], 5.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
