@@ -243,5 +243,63 @@ class SharedFeatureScoringTests(unittest.TestCase):
         self.assertAlmostEqual(result, (3 * 1.0 + 1 * 0.25) / 4)
 
 
+class NearbyEndpointTests(unittest.TestCase):
+    def test_nearby_endpoint_returns_normalized_response(self):
+        from unittest.mock import AsyncMock
+        from fastapi.testclient import TestClient
+        from backend import main as backend_main
+
+        places = [{
+            "place_name": "Central Hospital",
+            "latitude": 12.971,
+            "longitude": 77.601,
+            "distance_m": 125.0,
+            "distance_km": 0.125,
+            "category": "amenity",
+            "type": "hospital",
+            "tags": {"amenity": "hospital", "name": "Central Hospital"},
+            "osm_type": "node",
+            "osm_id": 42,
+            "source": "OpenStreetMap",
+        }]
+        with patch(
+            "backend.main.search_nearby_places",
+            new=AsyncMock(return_value=places),
+        ):
+            with TestClient(backend_main.app) as client:
+                response = client.get(
+                    "/api/nearby",
+                    params={
+                        "latitude": 12.97,
+                        "longitude": 77.6,
+                        "radius_m": 1500,
+                        "limit": 20,
+                    },
+                )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["count"], 1)
+        self.assertEqual(body["results"][0]["place_name"], "Central Hospital")
+        self.assertEqual(body["center"]["latitude"], 12.97)
+        self.assertEqual(body["source"], "openstreetmap_overpass")
+
+    def test_nearby_endpoint_validates_radius(self):
+        from fastapi.testclient import TestClient
+        from backend import main as backend_main
+
+        with TestClient(backend_main.app) as client:
+            response = client.get(
+                "/api/nearby",
+                params={
+                    "latitude": 12.97,
+                    "longitude": 77.6,
+                    "radius_m": 100,
+                },
+            )
+
+        self.assertEqual(response.status_code, 422)
+
+
 if __name__ == "__main__":
     unittest.main()
