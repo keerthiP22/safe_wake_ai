@@ -140,11 +140,41 @@ def weighted_tag_score(
 
 def surface_score(value: str) -> float:
     normalized = str(value).strip().lower()
+    if normalized in {"", "__missing__", "nan", "none"}:
+        return 0.50
     if normalized in GOOD_SURFACES:
         return 1.00
     if normalized in POOR_SURFACES:
         return 0.35
     return 0.65
+
+
+
+def weighted_score_distribution(
+    distribution: Mapping[str, Any] | None,
+    scorer,
+    *,
+    default: float = 0.50,
+) -> float:
+    """Average scalar feature scores over a value/count distribution."""
+    if not distribution:
+        return default
+
+    weighted_total = 0.0
+    count_total = 0
+    for value, raw_count in distribution.items():
+        try:
+            count = int(raw_count)
+        except (TypeError, ValueError):
+            continue
+        if count <= 0:
+            continue
+        weighted_total += float(scorer(value)) * count
+        count_total += count
+
+    if count_total == 0:
+        return default
+    return weighted_total / count_total
 
 
 def weighted_surface_score(
