@@ -288,7 +288,7 @@ def build_offline_route_response(
             "osm_features": None,
             "infrastructure_suitability": {
                 "status": "unavailable",
-                "reason": "Offline graph feature enrichment is not yet connected to this route response.",
+                "reason": "Local SQLite feature enrichment has not yet been checked for this route.",
                 "score": None,
             },
             "algorithm_metrics": {
