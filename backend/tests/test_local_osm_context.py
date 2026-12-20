@@ -147,6 +147,14 @@ class LocalOSMContextTests(unittest.TestCase):
         self.assertNotIn("area", way["tags"])
         self.assertFalse(result["geometry_handling"]["polygon_tags_synthesised"])
 
+    def test_rtree_inconsistency_is_rejected(self):
+        self._insert("roads", "way", "100", LineString([(77.604, 12.970), (77.606, 12.970)]), {"highway": "footway"})
+        self.connection.execute("DELETE FROM feature_rtree")
+        self._coverage()
+        self.connection.commit()
+        with self.assertRaisesRegex(LocalOSMContextError, "R-tree"):
+            query_local_osm_context(self._route(), database_path=self.path)
+
     def test_database_is_opened_read_only(self):
         self._coverage()
         self.connection.commit()
