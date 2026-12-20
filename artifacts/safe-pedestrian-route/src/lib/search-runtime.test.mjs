@@ -104,3 +104,13 @@ test("fetchWithDeadline clears its timer after a successful response", async () 
   };
   assert.equal(await fetchWithDeadline(fakeFetch, "/api/search", {}, 1_000), response);
 });
+
+
+test("nearby category phrases remove common location modifiers", async () => {
+  const { normalizeNearbyCategoryQuery } = await import("./search-runtime.mjs");
+  assert.equal(normalizeNearbyCategoryQuery("restaurants near me"), "restaurants");
+  assert.equal(normalizeNearbyCategoryQuery("nearby pharmacies"), "pharmacies");
+  assert.equal(normalizeNearbyCategoryQuery("coffee shops around here"), "coffee shops");
+  assert.equal(normalizeNearbyCategoryQuery("closest grocery stores"), "grocery stores");
+  assert.equal(normalizeNearbyCategoryQuery("medical centres close by"), "medical centres");
+});
