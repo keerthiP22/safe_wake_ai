@@ -77,7 +77,7 @@ The checked-in `artifacts/safe-pedestrian-route/src/pages/home.tsx` is the dashb
 | Browser journey tracking | Opt-in while the page is active; GPS fixes are not persisted in journey snapshots |
 | Offline place search | Bundled known-place index plus optional `public/data/offline_places.json`; this is not full offline routing |
 | Offline route generation | Code integrated; Bengaluru GraphML asset missing, so real Bengaluru offline routes are blocked |
-| Yen / MPS route comparison | **Not available in the current backend branch**; offline graph and algorithm implementation must be restored and tested |
+| Yen / MPS route comparison | Integrated into offline route API and dashboard; requires the missing local GraphML asset |
 | Camera coverage / live contextual monitoring | **Unavailable**; no verified authorised camera registry or live source adapter is configured |
 | Local video TEST/DEMO | **Unavailable**; no allowlisted clip and compatible detector assets are configured |
 
