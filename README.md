@@ -140,6 +140,10 @@ SAFEWALK_CONTEXT_DB_PATH=/absolute/path/to/bengaluru_context_20261212.sqlite
 
 Put the files under `data/offline/` if following the default paths. Keep large binary assets outside Git unless you deliberately set up an approved large-file delivery strategy. Verify the graph CRS, edge attributes and geographic bounds before using it. For the SQLite database, keep the original source manifest, metadata and checksum alongside the asset.
 
+## Runtime reliability
+
+Graph loading and candidate generation, local SQLite lookup, route-to-road feature construction and model inference are run in a bounded two-worker pool. Online OSM enrichment and scoring share a 12-second budget; offline graph generation has a separate 15-second limit. A timeout or full worker pool is reported explicitly. Route requests include an `X-Request-ID` correlation header and structured stage events that omit precise coordinates and credentials.
+
 ## Project documentation
 
 - [System architecture](docs/ARCHITECTURE.md)
