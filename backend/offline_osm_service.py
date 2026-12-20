@@ -327,7 +327,7 @@ def build_offline_route_response(
             "snap_distance_m": origin["snap_distance_m"],
             "adjusted": origin["adjusted"],
             "warning": (
-                f"Origin snapped {origin[\"snap_distance_m\"]:.1f} m to the local pedestrian graph."
+                f"Origin snapped {origin['snap_distance_m']:.1f} m to the local pedestrian graph."
                 if origin["adjusted"] else None
             ),
         },
@@ -337,7 +337,7 @@ def build_offline_route_response(
             "snap_distance_m": destination["snap_distance_m"],
             "adjusted": destination["adjusted"],
             "adjustment_reason": (
-                f"Destination snapped {destination[\"snap_distance_m\"]:.1f} m to the local pedestrian graph."
+                f"Destination snapped {destination['snap_distance_m']:.1f} m to the local pedestrian graph."
                 if destination["adjusted"] else None
             ),
         },
