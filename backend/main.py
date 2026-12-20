@@ -9,6 +9,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from backend.ml_service import predict_safety
+from ml.feature_scoring import (
+    EXPLICIT_LIT_SCORES,
+    FOOT_ACCESS_SCORES,
+    ROAD_TYPE_SCORES,
+    score_width_m,
+    weighted_surface_score,
+    weighted_tag_score,
+)
 
 from backend.ors_service import (
     ORSError,
@@ -313,35 +321,14 @@ async def get_routes(
             # ROAD TYPES
             # -------------------------------------------------
 
-            road_types = osm_features.get(
-                "road_type_distribution",
-                {},
+            # Use original highway tag values so route-time scores
+            # follow the same encoding used when training the model.
+            road_type_score = weighted_tag_score(
+                osm_features.get("road_type_value_distribution"),
+                ROAD_TYPE_SCORES,
+                default=0.5,
+                unknown_score=0.5,
             )
-
-            major_count = road_types.get("major", 0)
-            secondary_count = road_types.get("secondary", 0)
-            local_count = road_types.get("local", 0)
-            pedestrian_count = road_types.get("pedestrian", 0)
-
-            total_roads = (
-                major_count
-                + secondary_count
-                + local_count
-                + pedestrian_count
-            )
-
-            if total_roads > 0:
-
-                road_type_score = (
-                    1.0 * pedestrian_count
-                    + 0.85 * local_count
-                    + 0.65 * secondary_count
-                    + 0.30 * major_count
-                ) / total_roads
-
-            else:
-
-                road_type_score = 0.5
 
             # -------------------------------------------------
             # CROSSINGS
@@ -377,24 +364,7 @@ async def get_routes(
                 "road_width_mean_m"
             )
 
-            if width is None:
-
-                width_score = 0.5
-
-            elif width <= 3:
-
-                width_score = 1.0
-
-            elif width >= 12:
-
-                width_score = 0.2
-
-            else:
-
-                width_score = (
-                    1.0
-                    - ((width - 3) / 9) * 0.8
-                )
+            width_score = score_width_m(width)
 
             # -------------------------------------------------
             # SIDEWALK
@@ -424,18 +394,11 @@ async def get_routes(
             # PEDESTRIAN PATH
             # -------------------------------------------------
 
-            pedestrian_path_coverage = (
-                osm_features.get(
-                    "pedestrian_path_coverage"
-                )
-            )
-
-            if pedestrian_path_coverage is None:
-                pedestrian_path_coverage = 0.5
-
-            foot_access_score = (
-                0.5
-                + 0.5 * pedestrian_path_coverage
+            foot_access_score = weighted_tag_score(
+                osm_features.get("foot_access_distribution"),
+                FOOT_ACCESS_SCORES,
+                default=0.5,
+                unknown_score=0.5,
             )
 
             # -------------------------------------------------
@@ -475,56 +438,21 @@ async def get_routes(
                 lamp_density = 0.0
                 lit_feature_density = 0.0
 
-            if lit_feature_count > 0:
-
-                explicit_lit_score = 1.0
-
-            else:
-
-                explicit_lit_score = 0.5
+            explicit_lit_score = weighted_tag_score(
+                osm_features.get("lit_value_distribution"),
+                EXPLICIT_LIT_SCORES,
+                default=0.5,
+                unknown_score=0.5,
+            )
 
             # -------------------------------------------------
             # REAL OSM SURFACE
             # -------------------------------------------------
 
-            surface_distribution = osm_features.get(
-                "surface_distribution",
-                {},
+            surface_score = weighted_surface_score(
+                osm_features.get("surface_distribution"),
+                default=0.5,
             )
-
-            surface_score = 0.5
-
-            if surface_distribution:
-
-                total_surface = sum(
-                    surface_distribution.values()
-                )
-
-                good_surfaces = (
-                    surface_distribution.get(
-                        "paving_stones",
-                        0,
-                    )
-                    + surface_distribution.get(
-                        "asphalt",
-                        0,
-                    )
-                    + surface_distribution.get(
-                        "concrete",
-                        0,
-                    )
-                    + surface_distribution.get(
-                        "paved",
-                        0,
-                    )
-                )
-
-                if total_surface > 0:
-
-                    surface_score = (
-                        good_surfaces
-                        / total_surface
-                    )
 
             # -------------------------------------------------
             # DERIVED FEATURES
