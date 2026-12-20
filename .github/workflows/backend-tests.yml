@@ -29,5 +29,8 @@ jobs:
       - name: Compile backend and ML Python modules
         run: python -m compileall -q backend ml
 
+      - name: Smoke-test FastAPI imports and model loading
+        run: python -c "from backend.main import app; assert app.title == 'Safe Pedestrian Route API'"
+
       - name: Run backend unit tests
         run: python -m unittest discover -s backend/tests -v
