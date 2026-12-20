@@ -404,5 +404,61 @@ class RouteEndpointRegressionTests(unittest.TestCase):
         )
 
 
+class RouteOverpassProviderTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        osm_service._ROUTE_FEATURE_CACHE.clear()
+
+    def _geometry(self):
+        return {
+            "type": "LineString",
+            "coordinates": [
+                [77.6000, 12.9700],
+                [77.6010, 12.9710],
+                [77.6020, 12.9720],
+            ],
+        }
+
+    async def test_route_feature_query_uses_fallback_and_caches_success(self):
+        payload = {
+            "elements": [
+                {
+                    "type": "way",
+                    "id": 100,
+                    "tags": {"highway": "residential"},
+                }
+            ]
+        }
+        calls = []
+        fake_client = _FakeClient(
+            [_FakeResponse(status_code=503), _FakeResponse(payload)],
+            calls,
+        )
+
+        with patch("backend.osm_service.httpx.AsyncClient", return_value=fake_client):
+            first = await osm_service.query_route_features(self._geometry())
+            second = await osm_service.query_route_features(self._geometry())
+
+        self.assertEqual(len(calls), 2)
+        self.assertIn("overpass.kumi.systems", calls[1][0])
+        self.assertIn("[timeout:15]", calls[0][1]["data"]["data"])
+        self.assertEqual(first["element_count"], 1)
+        self.assertFalse(first["cached"])
+        self.assertTrue(second["cached"])
+        self.assertEqual(second["elements"][0]["id"], 100)
+
+    async def test_route_feature_query_rejects_invalid_geometry(self):
+        with self.assertRaises(osm_service.OSMError):
+            await osm_service.query_route_features(
+                {"type": "LineString", "coordinates": []}
+            )
+
+    async def test_route_feature_query_rejects_invalid_buffer(self):
+        with self.assertRaises(osm_service.OSMError):
+            await osm_service.query_route_features(
+                self._geometry(),
+                buffer_meters=500,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
