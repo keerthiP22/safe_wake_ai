@@ -39,6 +39,18 @@ export async function fetchWithDeadline(
   }
 }
 
+
+export function normalizeNearbyCategoryQuery(query) {
+  return String(query ?? "")
+    .toLocaleLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\b(?:near|around)\s+(?:me|here|my location)\b/g, " ")
+    .replace(/\b(?:nearby|closest|nearest)\b/g, " ")
+    .replace(/\bclose\s+by\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function searchCacheKey(query, near = null, offlineMode = false) {
   const normalizedQuery = String(query ?? "")
     .trim()
