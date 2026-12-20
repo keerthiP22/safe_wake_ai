@@ -744,7 +744,7 @@ async def search_nearby_places(
     if not (1 <= limit <= 200):
         raise OSMError("Search limit must be between 1 and 200.")
 
-    cache_key = (round(latitude, 4), round(longitude, 4), radius_m, limit)
+    cache_key = (round(latitude, 5), round(longitude, 5), radius_m, limit)
     cached = _NEARBY_CACHE.get(cache_key)
     now = time.monotonic()
     if cached and now - cached[0] < NEARBY_CACHE_TTL_SECONDS:
@@ -783,6 +783,8 @@ async def search_nearby_places(
                 response.raise_for_status()
                 payload = response.json()
 
+            if not isinstance(payload, dict):
+                raise OSMError("Overpass returned an invalid nearby-search response.")
             elements = payload.get("elements")
             if not isinstance(elements, list):
                 raise OSMError("Overpass returned an invalid nearby-search response.")
