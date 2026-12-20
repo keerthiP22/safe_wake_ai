@@ -34,13 +34,17 @@ class RouteEndpointRegressionTests(unittest.TestCase):
                     "id": 100,
                     "nodes": [1, 2, 3],
                     "tags": {
-                        "highway": "residential",
+                        "highway": "footway",
                         "surface": "asphalt",
                         "width": "4",
                         "sidewalk": "both",
                         "foot": "designated",
                         "lit": "yes",
                     },
+                    "geometry": [
+                        {"lon": 77.6000, "lat": 12.9700},
+                        {"lon": 77.6005, "lat": 12.9705},
+                    ],
                 },
                 {
                     "type": "way",
@@ -59,6 +63,8 @@ class RouteEndpointRegressionTests(unittest.TestCase):
                 {
                     "type": "node",
                     "id": 102,
+                    "lat": 12.9702,
+                    "lon": 77.6002,
                     "tags": {"highway": "crossing"},
                 },
                 {
