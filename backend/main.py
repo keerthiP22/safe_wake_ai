@@ -1,6 +1,7 @@
 """FastAPI backend for the Safe Pedestrian Route project."""
 
 from typing import Any
+import asyncio
 import json
 import os
 from fastapi import FastAPI, HTTPException, Query
@@ -20,6 +21,7 @@ from backend.osm_service import (
     OSMError,
     extract_route_features,
     query_route_features,
+    search_nearby_places,
 )
 from backend.destination_resolver import (
     DestinationResolverError,
@@ -85,6 +87,46 @@ async def search_places_endpoint(
         "results": places,
     }
 
+
+
+
+@app.get("/api/nearby", tags=["search"])
+async def nearby_places_endpoint(
+    latitude: float = Query(ge=-90, le=90),
+    longitude: float = Query(ge=-180, le=180),
+    radius_m: int = Query(default=1500, ge=250, le=5000),
+    limit: int = Query(default=100, ge=1, le=200),
+) -> dict[str, Any]:
+    """Search named OSM points of interest around the supplied coordinates."""
+    try:
+        places = await asyncio.wait_for(
+            search_nearby_places(
+                latitude=latitude,
+                longitude=longitude,
+                radius_m=radius_m,
+                limit=limit,
+            ),
+            timeout=18.0,
+        )
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(
+            status_code=504,
+            detail="Nearby place search timed out. Try a smaller radius.",
+        ) from exc
+    except OSMError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=str(exc),
+        ) from exc
+
+    return {
+        "status": "ok",
+        "results": places,
+        "count": len(places),
+        "radius_m": radius_m,
+        "center": {"latitude": latitude, "longitude": longitude},
+        "source": "openstreetmap_overpass",
+    }
 
 @app.get("/api/reverse", tags=["search"])
 async def reverse_geocode_endpoint(
