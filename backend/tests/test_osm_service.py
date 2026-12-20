@@ -170,7 +170,7 @@ class RouteFeatureExtractionTests(unittest.TestCase):
                     "id": 1,
                     "nodes": [1, 2, 3],
                     "tags": {
-                        "highway": "residential",
+                        "highway": "footway",
                         "sidewalk": "both",
                         "surface": "asphalt",
                         "width": "5",
@@ -181,6 +181,8 @@ class RouteFeatureExtractionTests(unittest.TestCase):
                 {
                     "type": "node",
                     "id": 4,
+                    "lat": 12.9702,
+                    "lon": 77.6002,
                     "tags": {"highway": "crossing"},
                 },
                 {
@@ -382,6 +384,10 @@ class RouteEndpointRegressionTests(unittest.TestCase):
                         "surface": "paving_stones",
                         "foot": "yes",
                     },
+                    "geometry": [
+                        {"lon": 77.6005, "lat": 12.9705},
+                        {"lon": 77.6010, "lat": 12.9710},
+                    ],
                 },
                 {
                     "type": "node",
@@ -391,6 +397,8 @@ class RouteEndpointRegressionTests(unittest.TestCase):
                 {
                     "type": "node",
                     "id": 103,
+                    "lat": 12.9708,
+                    "lon": 77.6008,
                     "tags": {"highway": "street_lamp"},
                 },
             ]
@@ -433,7 +441,12 @@ class RouteEndpointRegressionTests(unittest.TestCase):
         self.assertEqual(body["recommended_route_id"], "route_1")
         route = body["routes"][0]
         self.assertEqual(route["osm_status"], "ok")
-        self.assertEqual(route["osm_features"]["safety_prediction"], prediction)
+        self.assertEqual(route["osm_features"]["safety_prediction"]["safety_score"], prediction["safety_score"])
+        self.assertEqual(route["osm_features"]["safety_prediction"]["safety_class"], prediction["safety_class"])
+        self.assertEqual(
+            route["osm_features"]["safety_prediction"]["aggregation"],
+            "route_length_weighted_per_road_probabilities",
+        )
         self.assertEqual(route["osm_features"]["ml_features"]["sidewalk_known"], 0.5)
         self.assertEqual(route["osm_features"]["ml_features"]["sidewalk_positive"], 0.5)
         self.assertEqual(route["osm_features"]["ml_features"]["width_score"], 0.75)
