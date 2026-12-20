@@ -117,10 +117,11 @@ def snap_endpoint(graph: Any, latitude: float, longitude: float, *, max_distance
     try:
         import osmnx as ox
         node = ox.distance.nearest_nodes(graph, X=longitude, Y=latitude)
-    except ImportError:
+    except Exception:
+        # OSMnx's nearest_nodes expects integer OSM node IDs in several
+        # versions. String-keyed GraphML fixtures and valid custom graphs
+        # use the deterministic coordinate scan below instead.
         node = None
-    except Exception as exc:
-        raise OfflineRoutingError(f"Unable to snap endpoint to the local graph: {exc}") from exc
 
     if node is None:
         best_node, best_distance = None, math.inf
