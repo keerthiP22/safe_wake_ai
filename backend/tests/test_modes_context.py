@@ -1,6 +1,10 @@
 """Tests that routing and contextual APIs report actual configured capabilities."""
 
 import unittest
+from unittest.mock import patch
+
+import networkx as nx
+from shapely.geometry import LineString
 from fastapi.testclient import TestClient
 
 from backend.main import app
@@ -24,6 +28,86 @@ class ModeAndContextEndpointTests(unittest.TestCase):
         self.assertIn("Yen/MPS", detail["message"])
         self.assertEqual(detail["available_modes"], ["online"])
 
+
+    def test_offline_route_uses_local_context_and_per_road_scoring_without_network(self):
+        graph = nx.MultiDiGraph(crs="EPSG:4326")
+        graph.add_node("start", x=77.6000, y=12.9700)
+        graph.add_node("end", x=77.6010, y=12.9710)
+        graph.add_edge(
+            "start",
+            "end",
+            key="walk",
+            highway="footway",
+            length=145.0,
+            geometry=LineString([(77.6000, 12.9700), (77.6010, 12.9710)]),
+        )
+        local_osm = {
+            "elements": [
+                {
+                    "type": "way",
+                    "id": "9001",
+                    "tags": {
+                        "highway": "footway",
+                        "surface": "asphalt",
+                        "foot": "designated",
+                        "width": "3",
+                        "sidewalk": "both",
+                        "lit": "yes",
+                    },
+                    "geometry": [
+                        {"lon": 77.6000, "lat": 12.9700},
+                        {"lon": 77.6010, "lat": 12.9710},
+                    ],
+                },
+            ]
+        }
+        local_context = {
+            "status": "complete",
+            "coverage_status": "complete",
+            "complete_coverage": True,
+            "coverage_by_category": {
+                "roads": True,
+                "crossings": True,
+                "street_lamps": True,
+                "lit_features": True,
+            },
+            "returned_element_count": 1,
+            "provenance": {"provider": "local_sqlite"},
+            "overpass_data": local_osm,
+        }
+        prediction = {
+            "safety_score": 70.0,
+            "score_label": "Infrastructure suitability index",
+            "score_semantics": "pseudo_label_infrastructure_suitability",
+            "ground_truth_validated": False,
+            "safety_class": "high",
+            "confidence": 0.7,
+            "probabilities": {"low": 0.1, "medium": 0.2, "high": 0.7},
+        }
+
+        with patch("backend.main.load_offline_graph", return_value=graph), \\
+             patch("backend.main.query_local_osm_context", return_value=local_context), \\
+             patch("backend.main.predict_safety", return_value=prediction) as predict:
+            response = self.client.post(
+                "/api/routes?mode=offline&algorithm=yen&k=1",
+                json={
+                    "start": {"latitude": 12.9700, "longitude": 77.6000},
+                    "destination": {"latitude": 12.9710, "longitude": 77.6010},
+                },
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        route = response.json()["routes"][0]
+        self.assertEqual(route["osm_data_source"], "local_sqlite")
+        self.assertEqual(route["osm_status"], "ok")
+        self.assertEqual(route["infrastructure_suitability"]["status"], "available")
+        self.assertEqual(route["infrastructure_suitability"]["score"], 70.0)
+        self.assertEqual(
+            route["osm_features"]["feature_contract"]["aggregation"],
+            "route_length_weighted_per_road_probabilities",
+        )
+        self.assertEqual(route["local_context"]["provenance"]["provider"], "local_sqlite")
+        predict.assert_called_once()
 
     def test_routing_capabilities_report_missing_local_graph_and_available_algorithms(self):
         response = self.client.get("/api/routing/capabilities")
