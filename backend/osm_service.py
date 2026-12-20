@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any, Iterable
+import time
 
 import httpx
 
@@ -702,6 +703,10 @@ def _estimate_intersections(
 
 # Nearby place search ---------------------------------------------------------
 
+NEARBY_CACHE_TTL_SECONDS = 45.0
+NEARBY_CACHE_MAX_ENTRIES = 128
+_NEARBY_CACHE: dict[tuple[float, float, int, int], tuple[float, list[dict[str, Any]]]] = {}
+
 NEARBY_POI_TAG_KEYS = (
     "amenity",
     "shop",
@@ -739,6 +744,12 @@ async def search_nearby_places(
     if not (1 <= limit <= 200):
         raise OSMError("Search limit must be between 1 and 200.")
 
+    cache_key = (round(latitude, 4), round(longitude, 4), radius_m, limit)
+    cached = _NEARBY_CACHE.get(cache_key)
+    now = time.monotonic()
+    if cached and now - cached[0] < NEARBY_CACHE_TTL_SECONDS:
+        return [dict(item) for item in cached[1]]
+
     selectors = [
         f'nwr["name"]["{key}"](around:{radius_m},{latitude:.6f},{longitude:.6f});'
         for key in NEARBY_POI_TAG_KEYS
@@ -761,7 +772,7 @@ async def search_nearby_places(
     for endpoint in endpoints:
         try:
             async with httpx.AsyncClient(
-                timeout=httpx.Timeout(15.0, connect=4.0),
+                timeout=httpx.Timeout(8.0, connect=3.0),
                 limits=httpx.Limits(max_connections=4, max_keepalive_connections=2),
             ) as client:
                 response = await client.post(
@@ -829,7 +840,12 @@ async def search_nearby_places(
                 })
 
             results.sort(key=lambda item: item["distance_m"])
-            return results[:limit]
+            limited = results[:limit]
+            if len(_NEARBY_CACHE) >= NEARBY_CACHE_MAX_ENTRIES:
+                oldest_key = min(_NEARBY_CACHE, key=lambda key: _NEARBY_CACHE[key][0])
+                _NEARBY_CACHE.pop(oldest_key, None)
+            _NEARBY_CACHE[cache_key] = (time.monotonic(), limited)
+            return [dict(item) for item in limited]
 
         except (httpx.HTTPError, ValueError, OSMError) as exc:
             last_error = exc
