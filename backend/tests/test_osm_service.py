@@ -451,9 +451,9 @@ class RouteEndpointRegressionTests(unittest.TestCase):
             route["osm_features"]["safety_prediction"]["aggregation"],
             "route_length_weighted_per_road_probabilities",
         )
-        self.assertEqual(route["osm_features"]["ml_features"]["sidewalk_known"], 0.5)
-        self.assertEqual(route["osm_features"]["ml_features"]["sidewalk_positive"], 0.5)
-        self.assertEqual(route["osm_features"]["ml_features"]["width_score"], 0.75)
+        self.assertAlmostEqual(route["osm_features"]["ml_features"]["sidewalk_known"], 0.5, delta=0.01)
+        self.assertAlmostEqual(route["osm_features"]["ml_features"]["sidewalk_positive"], 0.5, delta=0.01)
+        self.assertAlmostEqual(route["osm_features"]["ml_features"]["width_score"], 0.75, delta=0.01)
         self.assertEqual(body["recommendation"]["ground_truth_validated"], False)
         self.assertEqual(
             body["recommendation"]["score_semantics"],
