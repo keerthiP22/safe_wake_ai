@@ -131,7 +131,7 @@ def routing_capabilities() -> dict[str, Any]:
         },
         "infrastructure_scoring": {
             "online": "configured_when_OSM_data_and_model_are_available",
-            "offline": "withheld_until_local_context_and_per_road_feature_aggregation_are_validated",
+            "offline": "per_road_length_weighted_scoring_when_full_local_context_and_route_geometry_coverage_are_validated",
         },
         "contextual_live_monitoring": {"available": False, "reason": "No verified authorised camera registry or live adapter is configured."},
     }
