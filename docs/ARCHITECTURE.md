@@ -65,3 +65,12 @@ The GraphML graph and SQLite database are separate inputs. GraphML generates loc
 ## Explicitly unavailable
 
 Live camera monitoring and TEST/DEMO video processing remain unavailable until authorised camera registry/feed information or licensed demo video/model assets are configured. Current endpoints return explicit unavailable states instead of invented camera coverage or activity.
+
+
+## Request execution and observability
+
+Graph loading, graph candidate generation, SQLite spatial lookups, route-to-road feature construction and model prediction run in a bounded two-worker executor. Work is admitted only when a worker slot is available; timed-out work retains its slot until the thread actually finishes, preventing an unbounded executor queue from building up.
+
+Online route enrichment and per-route scoring share a 12-second budget. Offline route generation has a separate 15-second limit and uses only local files. A route scoring timeout or worker-capacity limit does not erase already generated route geometry; the response marks the score unavailable or returns an explicit service-capacity error where route generation itself could not complete.
+
+Each route request receives an opaque request ID in the response body and `X-Request-ID` header. Structured stage events report stage duration, outcome, counts, route ID and remaining deadline. Exact coordinates and credential-like fields are stripped before logs are emitted.
