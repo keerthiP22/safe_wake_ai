@@ -249,6 +249,27 @@ class SharedFeatureScoringTests(unittest.TestCase):
         )
         self.assertAlmostEqual(result, (3 * 1.0 + 1 * 0.25) / 4)
 
+    def test_missing_surface_and_width_values_are_neutral(self):
+        from ml.feature_scoring import (
+            score_surface_value,
+            score_width_value,
+            weighted_score_distribution,
+        )
+
+        self.assertEqual(score_surface_value("__missing__"), 0.5)
+        self.assertEqual(score_width_value("__missing__"), 0.5)
+        self.assertAlmostEqual(
+            weighted_score_distribution(
+                {"4 m": 1, "__missing__": 1},
+                score_width_value,
+            ),
+            0.75,
+        )
+        self.assertAlmostEqual(
+            osm_service_weighted_surface({"asphalt": 1, "__missing__": 1}),
+            0.75,
+        )
+
 
 class NearbyEndpointTests(unittest.TestCase):
     def test_nearby_endpoint_returns_normalized_response(self):
@@ -405,6 +426,15 @@ class RouteEndpointRegressionTests(unittest.TestCase):
         route = body["routes"][0]
         self.assertEqual(route["osm_status"], "ok")
         self.assertEqual(route["osm_features"]["safety_prediction"], prediction)
+        self.assertEqual(route["osm_features"]["ml_features"]["sidewalk_known"], 0.5)
+        self.assertEqual(route["osm_features"]["ml_features"]["sidewalk_positive"], 0.5)
+        self.assertEqual(route["osm_features"]["ml_features"]["width_score"], 0.75)
+        self.assertEqual(body["recommendation"]["ground_truth_validated"], False)
+        self.assertEqual(
+            body["recommendation"]["score_semantics"],
+            "pseudo_label_infrastructure_suitability",
+        )
+        self.assertNotIn("Safest", body["recommendation"]["title"])
         self.assertIn(
             "Dedicated pedestrian infrastructure is mapped along the route",
             route["osm_features"]["explanation"]["positive_reasons"],
