@@ -704,6 +704,7 @@ async def get_routes(
             # OSM
             # -------------------------------------------------
 
+            route_stage_started = time.perf_counter()
             local_context_metadata = None
             raw_osm = None
             # Prefer the local context index only when every required category
@@ -722,6 +723,16 @@ async def get_routes(
                                 enrichment_deadline - asyncio.get_running_loop().time(),
                             ),
                         ),
+                    )
+                    _log_route_stage(
+                        request_id,
+                        "online_local_context",
+                        route_stage_started,
+                        route_id=f"route_{index + 1}",
+                        coverage_status=local_context["coverage_status"],
+                        complete_coverage=local_context["complete_coverage"],
+                        element_count=local_context["returned_element_count"],
+                        deadline=enrichment_deadline,
                     )
                     local_context_metadata = {
                         "status": local_context["coverage_status"],
@@ -752,8 +763,17 @@ async def get_routes(
                 osm_data_source = "openstreetmap_overpass"
 
             if raw_osm is None:
+                overpass_started = time.perf_counter()
                 async with asyncio.timeout_at(enrichment_deadline):
                     raw_osm = await query_route_features(geometry=geometry)
+                _log_route_stage(
+                    request_id,
+                    "online_overpass_enrichment",
+                    overpass_started,
+                    route_id=f"route_{index + 1}",
+                    element_count=len(raw_osm.get("elements", [])),
+                    deadline=enrichment_deadline,
+                )
 
             osm_features = extract_route_features(raw_osm)
 
