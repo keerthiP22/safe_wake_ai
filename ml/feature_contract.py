@@ -48,7 +48,7 @@ def validate_per_road_features(
     missing = [name for name in FEATURES if name not in features]
     if missing:
         raise FeatureValidationError(
-            "Missing required per-road features: " + ", ".join(missing)
+            "Missing required ML route features: " + ", ".join(missing)
         )
 
     validated: dict[str, float] = {}
@@ -57,11 +57,11 @@ def validate_per_road_features(
             value = float(features[name])
         except (TypeError, ValueError) as exc:
             raise FeatureValidationError(
-                f"Feature {name!r} must be a finite numeric value."
+                f"Feature {name!r} must be a finite number."
             ) from exc
         if not math.isfinite(value) or not 0.0 <= value <= 1.0:
             raise FeatureValidationError(
-                f"Feature {name!r} must be finite and between 0 and 1."
+                f"Feature {name!r} must be a finite number and between 0 and 1."
             )
         validated[name] = value
     return validated
