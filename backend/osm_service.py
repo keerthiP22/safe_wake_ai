@@ -321,6 +321,8 @@ def extract_route_features(
     road_widths: list[float] = []
 
     road_types: dict[str, int] = {}
+    road_type_values: dict[str, int] = {}
+    lit_value_distribution: dict[str, int] = {}
 
     surface_types: dict[str, int] = {}
 
@@ -347,6 +349,16 @@ def extract_route_features(
 
         highway = tags.get("highway")
 
+        # Preserve the original OSM highway values because the
+        # training pipeline encodes them individually.
+        if highway in {
+            "motorway", "motorway_link", "trunk", "trunk_link",
+            "primary", "primary_link", "secondary", "secondary_link",
+            "tertiary", "tertiary_link", "residential", "living_street",
+            "unclassified", "service", "footway", "path", "pedestrian",
+        }:
+            road_type_values[highway] = road_type_values.get(highway, 0) + 1
+
         # -----------------------------------------------------
         # STREET LAMPS
         # -----------------------------------------------------
@@ -362,6 +374,11 @@ def extract_route_features(
         if "lit" in tags:
 
             lit_features.append(element)
+            lit_value = str(tags.get("lit", "")).strip().lower()
+            if lit_value:
+                lit_value_distribution[lit_value] = (
+                    lit_value_distribution.get(lit_value, 0) + 1
+                )
 
         # -----------------------------------------------------
         # SURFACE
@@ -601,6 +618,12 @@ def extract_route_features(
 
         "road_type_distribution":
             road_types,
+
+        "road_type_value_distribution":
+            road_type_values,
+
+        "lit_value_distribution":
+            lit_value_distribution,
 
         "intersection_count":
             intersection_count,
