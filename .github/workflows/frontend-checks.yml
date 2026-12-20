@@ -1,0 +1,41 @@
+name: Frontend checks
+
+on:
+  push:
+    branches:
+      - main
+      - safewalk-completion
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+
+      - name: Enable pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@10 --activate
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck workspace
+        run: pnpm run typecheck
+
+      - name: Build SafeWalk frontend
+        env:
+          PORT: "4173"
+          BASE_PATH: "/"
+          NODE_ENV: production
+        run: pnpm --filter @workspace/safe-pedestrian-route run build
