@@ -72,7 +72,7 @@ The checked-in `artifacts/safe-pedestrian-route/src/pages/home.tsx` is the dashb
 | Online walking routes | Available through ORS; requires `ORS_API_KEY` |
 | Exact place search | Available through OSM Nominatim |
 | Nearby category search | Available through bounded Overpass query, fallback and cache |
-| Route infrastructure assessment | Available where Overpass data can be retrieved; the model score is a pseudo-label-derived infrastructure suitability index |
+| Route infrastructure assessment | Online and local-offline pipelines use the training-semantics per-road feature contract; scores are withheld when route geometry coverage or local context is incomplete. Scores are pseudo-label-derived, not ground-truth safety probabilities |
 | Map dashboard | Available; default OSM tile source requires internet unless a local tile server is configured |
 | Browser journey tracking | Opt-in while the page is active; GPS fixes are not persisted in journey snapshots |
 | Offline place search | Bundled known-place index plus optional `public/data/offline_places.json`; this is not full offline routing |
@@ -83,7 +83,7 @@ The checked-in `artifacts/safe-pedestrian-route/src/pages/home.tsx` is the dashb
 
 The dashboard exposes Yen vs MPS comparison in offline mode. The backend returns HTTP 409 with `offline_graph_unavailable` when the configured local graph is missing; it never substitutes online ORS routes. `GET /api/routing/capabilities` reports the detected readiness of each mode and algorithm. Contextual endpoints still return explicit empty/unavailable evidence; they do not fabricate camera coverage or activity.
 
-A read-only SQLite context provider is implemented in `backend/local_osm_context.py`. It validates the expected index tables, queries the R-tree for candidate records, performs exact Shapely corridor filtering, deduplicates by category/type/OSM ID, preserves Polygon vs LineString metadata, and checks full 400 m route-buffer coverage for roads, crossings, street lamps and lit features. Online routing prefers this index only when all required categories are fully covered; otherwise it uses live Overpass without merging partial local rows. Offline routes never make network calls. The binary SQLite index is not present in this repository, and the per-road training-feature/route-length aggregation adapter is not restored, so offline route suitability scoring remains unavailable even when a local context database is later supplied.
+A read-only SQLite context provider is implemented in `backend/local_osm_context.py`. It validates the expected index tables, queries the R-tree for candidate records, performs exact Shapely corridor filtering, deduplicates by category/type/OSM ID, preserves Polygon vs LineString metadata, and checks full 400 m route-buffer coverage for roads, crossings, street lamps and lit features. Online routing prefers this index only when all required categories are fully covered; otherwise it uses live Overpass without merging partial local rows. Offline routes never make network calls. The binary SQLite index is not present in this repository. The per-road training-feature contract is integrated: complete local corridor context is converted into the 13 training features per matched road, model probabilities are aggregated by route length, and incomplete or unsupported coverage withholds the score. The real SQLite schema and provenance still need verification against the actual database file before Bengaluru offline scoring can be called operational.
 
 ## API endpoints
 
