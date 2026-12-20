@@ -170,7 +170,7 @@ class RouteFeatureExtractionTests(unittest.TestCase):
                     "id": 1,
                     "nodes": [1, 2, 3],
                     "tags": {
-                        "highway": "footway",
+                        "highway": "residential",
                         "sidewalk": "both",
                         "surface": "asphalt",
                         "width": "5",
