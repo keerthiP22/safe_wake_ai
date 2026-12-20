@@ -32,4 +32,6 @@ Create backend/.env locally with ORS_API_KEY=... . Never commit real credentials
 
 ## Current automation
 
-GitHub Actions runs backend unit tests on pushes to main and safewalk-completion, and on pull requests targeting main.
+GitHub Actions runs backend unit tests, frontend typecheck/build, and GPS journey helper tests on pushes to main and safewalk-completion, and on pull requests targeting main.
+
+The frontend declares Leaflet dependencies. Use `pnpm install` (not `--frozen-lockfile`) when refreshing the workspace lockfile after dependency changes. Online ORS is the only route mode currently configured; offline Yen/MPS and live camera monitoring are intentionally reported as unavailable until their local graph/source assets are restored.
