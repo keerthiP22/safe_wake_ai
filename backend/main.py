@@ -14,6 +14,8 @@ from ml.feature_scoring import (
     FOOT_ACCESS_SCORES,
     ROAD_TYPE_SCORES,
     score_width_m,
+    score_width_value,
+    weighted_score_distribution,
     weighted_surface_score,
     weighted_tag_score,
 )
@@ -339,10 +341,14 @@ async def get_routes(
                 or 0
             )
 
-            road_count = (
-                osm_features
-                .get("osm_counts", {})
-                .get("road_ways", 0)
+            osm_counts = osm_features.get("osm_counts", {})
+            road_count = int(
+                osm_features.get(
+                    "feature_way_count",
+                    osm_counts.get("road_ways", 0)
+                    + osm_counts.get("pedestrian_ways", 0),
+                )
+                or 0
             )
 
             if road_count > 0:
@@ -364,7 +370,17 @@ async def get_routes(
                 "road_width_mean_m"
             )
 
-            width_score = score_width_m(width)
+            width_distribution = osm_features.get(
+                "width_score_distribution"
+            )
+            if width_distribution:
+                width_score = weighted_score_distribution(
+                    width_distribution,
+                    score_width_value,
+                    default=0.5,
+                )
+            else:
+                width_score = score_width_m(width)
 
             # -------------------------------------------------
             # SIDEWALK
@@ -378,19 +394,23 @@ async def get_routes(
             )
 
             if sidewalk_coverage is None:
-
                 sidewalk_score = 0.5
-                sidewalk_known = 0
-
             else:
-
                 sidewalk_score = sidewalk_coverage
-                sidewalk_known = 1
 
-            sidewalk_positive = (
-                1
-                if sidewalk_score >= 0.8
-                else 0
+            # Route-level means of the same per-road binary features
+            # used during model training.
+            sidewalk_known = float(
+                osm_features.get(
+                    "sidewalk_known_fraction",
+                    1.0 if sidewalk_coverage is not None else 0.0,
+                )
+            )
+            sidewalk_positive = float(
+                osm_features.get(
+                    "sidewalk_positive_fraction",
+                    1.0 if sidewalk_score >= 0.8 else 0.0,
+                )
             )
 
             # -------------------------------------------------
