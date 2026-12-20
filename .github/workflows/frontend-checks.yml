@@ -34,6 +34,9 @@ jobs:
       - name: Typecheck workspace
         run: pnpm run typecheck
 
+      - name: Test journey GPS and persistence helpers
+        run: node --test artifacts/safe-pedestrian-route/src/lib/journey.test.mjs
+
       - name: Build SafeWalk frontend
         env:
           PORT: "4173"
