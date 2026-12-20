@@ -1,0 +1,20 @@
+{
+  "places": [
+    {
+      "place_name": "GITAM University Bengaluru Campus",
+      "latitude": 13.287571,
+      "longitude": 77.596886,
+      "type": "university",
+      "category": "education",
+      "city": "Bengaluru",
+      "state": "Karnataka",
+      "aliases": [
+        "gitam",
+        "gitam university",
+        "gitam bengaluru",
+        "gitam bangalore",
+        "gitam campus"
+      ]
+    }
+  ]
+}
