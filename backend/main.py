@@ -231,6 +231,8 @@ def routing_capabilities() -> dict[str, Any]:
             "reason": None,
             "node_count": graph.number_of_nodes(),
             "edge_count": graph.number_of_edges(),
+            "provenance": graph.graph.get("safewalk_graph_provenance"),
+            "pedestrian_filter": graph.graph.get("safewalk_pedestrian_filter"),
         })
     except OfflineGraphUnavailable as exc:
         offline["reason"] = str(exc)

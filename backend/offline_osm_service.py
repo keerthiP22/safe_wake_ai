@@ -40,8 +40,83 @@ def configured_graph_path() -> Path:
     return Path(configured).expanduser().resolve() if configured else DEFAULT_GRAPH_PATH
 
 
-def _load_graph_cached(path_text: str, modified_ns: int):
-    del modified_ns  # included in the cache key to invalidate the graph after replacement
+
+def _load_graph_provenance(
+    graph_path: Path,
+    graph_sha256: str,
+    embedded_json: Any = None,
+) -> dict[str, Any]:
+    """Read embedded provenance and verify the builder's optional checksum sidecar.
+
+    Legacy GraphML without a sidecar remains loadable, but its provenance is
+    explicitly marked unverified. A present but invalid sidecar is a hard
+    failure: it must never be silently ignored.
+    """
+    embedded: dict[str, Any] = {}
+    if embedded_json not in (None, ""):
+        try:
+            parsed = json.loads(embedded_json) if isinstance(embedded_json, str) else embedded_json
+        except (json.JSONDecodeError, TypeError) as exc:
+            raise OfflineGraphUnavailable("Embedded graph provenance JSON is invalid.") from exc
+        if not isinstance(parsed, dict):
+            raise OfflineGraphUnavailable("Embedded graph provenance must be a JSON object.")
+        embedded = parsed
+
+    sidecar = Path(str(graph_path) + ".provenance.json")
+    if not sidecar.is_file():
+        return {
+            **embedded,
+            "integrity_status": "embedded_only" if embedded else "legacy_unverified",
+            "provenance_sidecar": None,
+        }
+
+    try:
+        with sidecar.open("r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise OfflineGraphUnavailable(
+            f"Graph provenance sidecar is unreadable: {sidecar}"
+        ) from exc
+    if not isinstance(payload, dict):
+        raise OfflineGraphUnavailable("Graph provenance sidecar must contain a JSON object.")
+
+    expected_hash = payload.get("graph_file_sha256")
+    if not isinstance(expected_hash, str) or expected_hash.lower() != graph_sha256.lower():
+        raise OfflineGraphUnavailable(
+            "GraphML checksum does not match its provenance sidecar; rebuild or restore the matching pair."
+        )
+    expected_size = payload.get("graph_file_size_bytes")
+    if isinstance(expected_size, bool) or not isinstance(expected_size, int) or expected_size != graph_path.stat().st_size:
+        raise OfflineGraphUnavailable(
+            "GraphML file size does not match its provenance sidecar; rebuild or restore the matching pair."
+        )
+
+    source_hash = payload.get("source_file_sha256")
+    if (
+        not isinstance(source_hash, str)
+        or len(source_hash) != 64
+        or any(character not in "0123456789abcdefABCDEF" for character in source_hash)
+    ):
+        raise OfflineGraphUnavailable("Graph provenance sidecar has no valid source-file SHA-256.")
+    source_url = payload.get("source_url")
+    if not isinstance(source_url, str) or not source_url.startswith(("https://", "http://")):
+        raise OfflineGraphUnavailable("Graph provenance sidecar has no valid HTTP(S) source URL.")
+    try:
+        date.fromisoformat(str(payload.get("collection_date")))
+    except ValueError as exc:
+        raise OfflineGraphUnavailable("Graph provenance sidecar has no valid collection date.") from exc
+
+    return {
+        **embedded,
+        **payload,
+        "integrity_status": "verified",
+        "provenance_sidecar": str(sidecar),
+    }
+
+def _load_graph_cached(path_text: str, modified_ns: int, sidecar_modified_ns: int):
+    # Both asset timestamps participate in the cache key so replacing only the
+    # provenance sidecar cannot leave stale verification metadata in memory.
+    del modified_ns, sidecar_modified_ns
     try:
         import osmnx as ox
     except ImportError as exc:
@@ -95,13 +170,21 @@ def _load_graph_cached(path_text: str, modified_ns: int):
         raise OfflineGraphUnavailable(f"Unable to hash the configured GraphML asset: {exc}") from exc
 
     graph.graph["safewalk_pedestrian_filter"] = filter_summary
+    graph_hash = digest.hexdigest()
+    embedded_provenance = graph.graph.get("safewalk_provenance_json")
+    verified_provenance = _load_graph_provenance(
+        Path(path_text),
+        graph_hash,
+        embedded_provenance,
+    )
     graph.graph["safewalk_graph_provenance"] = {
         "asset_path": path_text,
-        "sha256": digest.hexdigest(),
+        "sha256": graph_hash,
         "file_size_bytes": Path(path_text).stat().st_size,
         "graph_crs": "EPSG:4326",
         "osm_data_date": graph.graph.get("created_date") or graph.graph.get("osm_data_date"),
         "source": graph.graph.get("source") or graph.graph.get("created_with"),
+        **verified_provenance,
     }
     return graph
 
@@ -115,7 +198,9 @@ def load_offline_graph(graph_path: str | Path | None = None):
             "or provide data/offline/bengaluru_walk.graphml."
         )
     stat = path.stat()
-    return _load_graph_cached(str(path), stat.st_mtime_ns)
+    sidecar = Path(str(path) + ".provenance.json")
+    sidecar_mtime_ns = sidecar.stat().st_mtime_ns if sidecar.is_file() else 0
+    return _load_graph_cached(str(path), stat.st_mtime_ns, sidecar_mtime_ns)
 
 
 def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
