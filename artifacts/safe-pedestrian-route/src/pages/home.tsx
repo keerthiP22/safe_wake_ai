@@ -27,6 +27,7 @@ import {
   fetchWithDeadline,
   getFreshCachedSearch,
   publishLocalSuggestions,
+  normalizeNearbyCategoryQuery,
   searchCacheKey as buildSearchCacheKey,
 } from "@/lib/search-runtime.mjs";
 
@@ -323,11 +324,11 @@ async function searchPlaces(
 
   // Detect category searches separately from exact business-name searches.
   const categories: Record<string, string[]> = {
-    food: ["food court", "food courts", "restaurant", "restaurants", "cafe", "cafes"],
-    shop: ["shop", "shops", "store", "stores", "supermarket", "supermarkets", "grocery", "groceries"],
+    food: ["food court", "food courts", "restaurant", "restaurants", "cafe", "cafes", "coffee", "coffee shop", "coffee shops", "tea shop", "tea shops", "bakery", "bakeries"],
+    shop: ["shop", "shops", "store", "stores", "supermarket", "supermarkets", "grocery", "groceries", "grocery store", "grocery stores", "convenience store", "convenience stores", "mini mart", "mini marts"],
     pharmacy: ["pharmacy", "pharmacies", "chemist", "medical store", "medical stores"],
     atm: ["atm", "atms", "cash machine", "cash machines"],
-    hospital: ["hospital", "hospitals", "clinic", "clinics"],
+    hospital: ["hospital", "hospitals", "clinic", "clinics", "doctor", "doctors", "medical centre", "medical centres", "medical center", "medical centers"],
     education: ["university", "universities", "college", "colleges", "school", "schools"],
     transport: ["bus stop", "bus stops", "bus station", "bus stations", "railway station", "metro station"],
     fuel: ["petrol pump", "petrol pumps", "fuel station", "fuel stations", "gas station", "gas stations"],
@@ -336,11 +337,11 @@ async function searchPlaces(
   };
 
   const categoryValues: Record<string, string[]> = {
-    food: ["food_court", "restaurant", "fast_food", "cafe"],
+    food: ["food_court", "restaurant", "fast_food", "cafe", "bakery"],
     shop: ["shop"],
     pharmacy: ["pharmacy", "chemist", "drugstore"],
     atm: ["atm"],
-    hospital: ["hospital", "clinic"],
+    hospital: ["hospital", "clinic", "doctors"],
     education: ["university", "college", "school"],
     transport: ["bus_stop", "bus_station", "station", "halt", "public_transport"],
     fuel: ["fuel"],
@@ -348,10 +349,11 @@ async function searchPlaces(
     hotel: ["hotel", "hostel", "guest_house"],
   };
 
+  const categoryQuery = normalizeNearbyCategoryQuery(normalizedQuery);
   let requestedCategory: string | null = null;
 
   for (const [category, phrases] of Object.entries(categories)) {
-    if (phrases.includes(normalizedQuery)) {
+    if (phrases.includes(categoryQuery)) {
       requestedCategory = category;
       break;
     }
