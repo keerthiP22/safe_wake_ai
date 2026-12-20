@@ -23,7 +23,13 @@ source .venv/bin/activate
 python -m pip install -r backend/requirements.txt
 ```
 
-Create `backend/.env`:
+Copy the environment template and add your key:
+
+```bash
+cp backend/.env.example backend/.env
+```
+
+Then edit `backend/.env`:
 
 ```dotenv
 ORS_API_KEY=replace_with_your_openrouteservice_key
