@@ -13,6 +13,13 @@ SafeWalk AI is a prototype for comparing walking routes using pedestrian-infrast
 - `lib/api-spec/` — generated/API contract material.
 - `.github/workflows/backend-tests.yml` — backend unit-test workflow.
 
+
+## K-shortest algorithm reference module
+
+`backend/k_shortest_paths.py` provides Yen's loopless-path algorithm and the Martins–Pascoal–Santos (1999) sorted-forward-star algorithm for unconstrained walks. Both preserve directed MultiDiGraph edge keys and rank by the requested edge weight (the offline route contract uses `length`). MPS may return walks with repeated internal nodes and requires strictly positive weights to avoid zero-cost cycles.
+
+The algorithm helpers are independently unit-tested but are **not yet connected to `POST /api/routes`**. Offline routing remains unavailable until the Bengaluru GraphML graph, pedestrian-access filter, and offline OSM/geometry adapters are restored and validated. Their presence must not be described as an operational offline-routing feature.
+
 ## Backend setup
 
 Use Python 3.13 or later.
