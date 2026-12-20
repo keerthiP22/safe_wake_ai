@@ -1421,7 +1421,7 @@ async def get_routes(
     # FINAL RESPONSE
     # =========================================================
 
-    return {
+    response_payload = {
     "status": "ok",
     "profile": "foot-walking",
     "routing_mode": "online",
@@ -1476,6 +1476,17 @@ async def get_routes(
     "routes": routes,
     "request_id": request_id,
 }
+    _log_route_stage(
+        request_id,
+        "request_completed",
+        request_started,
+        status="ok",
+        routing_mode="online",
+        route_count=len(routes),
+        scored_route_count=sum(1 for route in routes if route.get("osm_status") == "ok"),
+    )
+    return response_payload
+
 
 # Contextual camera/video routes are intentionally unavailable until an
 # authorised source registry and source adapter are configured. These
