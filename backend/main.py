@@ -83,6 +83,43 @@ def health_check() -> dict[str, str]:
     }
 
 
+@app.get("/api/routing/capabilities", tags=["routes"])
+def routing_capabilities() -> dict[str, Any]:
+    """Report capabilities from configured local assets, without inventing readiness."""
+    graph_path = configured_graph_path()
+    offline = {
+        "available": False,
+        "graph_path": str(graph_path),
+        "reason": "The configured offline GraphML graph is missing or invalid.",
+        "node_count": None,
+        "edge_count": None,
+    }
+    try:
+        graph = load_offline_graph()
+        offline.update({
+            "available": True,
+            "reason": None,
+            "node_count": graph.number_of_nodes(),
+            "edge_count": graph.number_of_edges(),
+        })
+    except OfflineGraphUnavailable as exc:
+        offline["reason"] = str(exc)
+
+    return {
+        "online": {"available": True, "provider": "OpenRouteService"},
+        "offline": offline,
+        "algorithms": {
+            "yen": {"implemented": True, "requires_offline_graph": True, "path_semantics": "loopless_paths"},
+            "mps1999": {"implemented": True, "requires_offline_graph": True, "path_semantics": "unconstrained_walks"},
+        },
+        "infrastructure_scoring": {
+            "online": "configured_when_OSM_data_and_model_are_available",
+            "offline": "unavailable_not_connected_to_local_graph_or_SQLite_context",
+        },
+        "contextual_live_monitoring": {"available": False, "reason": "No verified authorised camera registry or live adapter is configured."},
+    }
+
+
 @app.get("/api/search", tags=["search"])
 async def search_places_endpoint(
     q: str = Query(
