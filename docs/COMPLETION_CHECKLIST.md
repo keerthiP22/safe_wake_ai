@@ -26,3 +26,6 @@
 | Latest GitHub Actions | Pending verification | Do not merge until backend and frontend jobs are green on current head |
 
 The project must not be marked fully complete while required real data assets, authorised camera sources or final live smoke tests remain unavailable.
+
+| Bounded route work execution | Implemented | Two-worker bounded executor, explicit capacity rejection, online enrichment deadline and offline work timeout |
+| Request-level observability | Implemented | X-Request-ID correlation, per-stage JSON logs; exact coordinates and secrets stripped |
