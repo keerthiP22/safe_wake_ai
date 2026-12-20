@@ -146,6 +146,23 @@ paths:
       tags: [routes]
       summary: Generate and assess walking route alternatives
       description: Uses ORS walking routes and mapped OSM infrastructure to calculate a pseudo-label-derived infrastructure suitability index. The index is not ground-truth safety or accident risk.
+      parameters:
+        - name: mode
+          in: query
+          required: false
+          description: Online ORS routing is available. Offline mode is explicitly rejected until a local graph and routing implementation are configured.
+          schema:
+            type: string
+            enum: [online, offline]
+            default: online
+        - name: algorithm
+          in: query
+          required: false
+          description: Requested local routing algorithm. Used only with offline mode.
+          schema:
+            type: string
+            enum: [yen, mps1999]
+            default: yen
       requestBody:
         required: true
         content:
@@ -154,14 +171,272 @@ paths:
               $ref: "#/components/schemas/RouteRequest"
       responses:
         "200":
-          description: Route request received
+          description: Online route alternatives and infrastructure assessment
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/RouteResponse"
+        "409":
+          description: Requested routing mode is not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityUnavailableError"
+        "502":
+          description: ORS or destination resolution provider failed
+
+  /context/routes/{route_id}/assessment:
+    post:
+      operationId: assessRouteContext
+      tags: [routes]
+      summary: Assess verified camera coverage and recent route-bound activity
+      description: The current repository configuration has no verified camera registry. The endpoint returns an explicit unavailable-evidence response; it does not infer camera coverage.
+      parameters:
+        - name: route_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                route_geometry:
+                  type: object
+                  additionalProperties: true
+              required: [route_geometry]
+      responses:
+        "200":
+          description: Route context assessment, including explicit evidence availability
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContextAssessmentResponse"
+
+  /context/routes/{route_id}/monitoring:
+    post:
+      operationId: startRouteMonitoring
+      tags: [routes]
+      summary: Start opt-in route-bound monitoring
+      description: Monitoring cannot start until a verified authorised camera registry and a live source adapter are configured.
+      parameters:
+        - name: route_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "409":
+          description: No authorised camera source is configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityUnavailableError"
+
+  /context/monitoring/{session_id}:
+    get:
+      operationId: getRouteMonitoringSession
+      tags: [routes]
+      summary: Read a route monitoring session
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "404":
+          description: Monitoring session not found
+
+  /context/monitoring/{session_id}/stop:
+    post:
+      operationId: stopRouteMonitoring
+      tags: [routes]
+      summary: Stop a route monitoring session
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "404":
+          description: Monitoring session not found
+
+  /context/demo/config:
+    get:
+      operationId: getContextDemoConfig
+      tags: [routes]
+      summary: Read local video demo readiness
+      responses:
+        "200":
+          description: Demo configuration and readiness
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContextDemoConfig"
+
+  /context/demo/monitoring:
+    post:
+      operationId: startContextDemoMonitoring
+      tags: [routes]
+      summary: Start allowlisted local video TEST/DEMO analysis
+      description: The current repository does not include a configured allowlisted clip or compatible model assets.
+      responses:
+        "409":
+          description: Local demo assets are not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityUnavailableError"
+
+  /context/demo/monitoring/{session_id}:
+    get:
+      operationId: getContextDemoSession
+      tags: [routes]
+      summary: Read local video demo session
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "404":
+          description: Demo session not found
+
+  /context/demo/monitoring/{session_id}/stop:
+    post:
+      operationId: stopContextDemoSession
+      tags: [routes]
+      summary: Stop local video demo session
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "404":
+          description: Demo session not found
 
 components:
   schemas:
+    RouteOrigin:
+      type: object
+      properties:
+        requested_name:
+          type: [string, "null"]
+        requested:
+          $ref: "#/components/schemas/Coordinates"
+        resolved:
+          $ref: "#/components/schemas/Coordinates"
+        snap_distance_m:
+          type: number
+        adjusted:
+          type: boolean
+        warning:
+          type: [string, "null"]
+      required: [requested, resolved, snap_distance_m, adjusted]
+
+    ContextAssessmentResponse:
+      type: object
+      description: Contextual camera evidence. Empty/not_configured coverage is not evidence of safety or danger.
+      properties:
+        route_id:
+          type: string
+        status:
+          type: string
+        assessment_type:
+          type: string
+        camera_coverage:
+          type: object
+          additionalProperties: true
+        monitoring:
+          type: object
+          additionalProperties: true
+        activity_by_camera:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        warnings:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        evidence_freshness:
+          type: string
+        data_sufficiency:
+          type: string
+        route_context_confidence:
+          type: [number, "null"]
+        safety_score:
+          type: "null"
+      required: [route_id, status, camera_coverage, monitoring, activity_by_camera, evidence_freshness, data_sufficiency, safety_score]
+
+    ContextDemoConfig:
+      type: object
+      properties:
+        mode:
+          type: string
+          const: TEST/DEMO
+        demo_id:
+          type: string
+        label:
+          type: string
+        available:
+          type: boolean
+        status:
+          type: string
+        sample_id:
+          type: string
+        source_attribution:
+          type: string
+        license:
+          type: string
+        license_url:
+          type: string
+        source_page:
+          type: string
+        disclaimer:
+          type: string
+        route_id:
+          type: string
+        route_label:
+          type: string
+        interval_seconds:
+          type: number
+        frame_stride:
+          type: integer
+        unavailable_reason:
+          type: [string, "null"]
+      required: [mode, demo_id, label, available, status, unavailable_reason]
+
+    CapabilityUnavailableError:
+      type: object
+      properties:
+        detail:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            routing_mode:
+              type: string
+            requested_algorithm:
+              type: string
+            available_modes:
+              type: array
+              items:
+                type: string
+          additionalProperties: true
+      required: [detail]
+
     PlaceSearchResult:
       type: object
       properties:
@@ -313,8 +588,15 @@ components:
           type: string
         route_count:
           type: integer
+        origin:
+          $ref: "#/components/schemas/RouteOrigin"
         destination:
           $ref: "#/components/schemas/RouteDestination"
+        destination_name:
+          type: [string, "null"]
+        routing_mode:
+          type: string
+          enum: [online]
         recommended_route_id:
           type: [string, "null"]
         recommendation:
@@ -423,6 +705,12 @@ components:
           $ref: "#/components/schemas/Coordinates"
         destination:
           $ref: "#/components/schemas/Coordinates"
+        start_name:
+          type: [string, "null"]
+          maxLength: 200
+        destination_name:
+          type: [string, "null"]
+          maxLength: 200
       required:
         - start
         - destination
