@@ -118,9 +118,15 @@ def routing_capabilities() -> dict[str, Any]:
             "yen": {"implemented": True, "requires_offline_graph": True, "path_semantics": "loopless_paths"},
             "mps1999": {"implemented": True, "requires_offline_graph": True, "path_semantics": "unconstrained_walks"},
         },
+        "local_context_database": {
+            "asset_present": configured_database_path().is_file(),
+            "database_path": str(configured_database_path()),
+            "validation": "not_checked_by_capability_probe; validated on route lookup",
+            "role": "route enrichment only; not a routing graph",
+        },
         "infrastructure_scoring": {
             "online": "configured_when_OSM_data_and_model_are_available",
-            "offline": "unavailable_not_connected_to_local_graph_or_SQLite_context",
+            "offline": "withheld_until_local_context_and_per_road_feature_aggregation_are_validated",
         },
         "contextual_live_monitoring": {"available": False, "reason": "No verified authorised camera registry or live adapter is configured."},
     }
