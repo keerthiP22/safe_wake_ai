@@ -43,6 +43,7 @@ from backend.offline_osm_service import (
     OfflineGraphUnavailable,
     OfflineRoutingError,
     build_offline_route_response,
+    configured_graph_path,
     load_offline_graph,
 )
 
