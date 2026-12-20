@@ -3,7 +3,7 @@
     {
       "place_name": "GITAM University Bengaluru Campus",
       "latitude": 13.287571,
-      "longitude": 77.596886,
+      "longitude": 77.596896,
       "type": "university",
       "category": "education",
       "city": "Bengaluru",
@@ -14,7 +14,12 @@
         "gitam bengaluru",
         "gitam bangalore",
         "gitam campus"
-      ]
+      ],
+      "address": "NH 207, Nagadenehalli, Doddaballapura Taluk, Bengaluru, Karnataka 561203, India",
+      "country": "India",
+      "coordinate_source": "GITAM AICTE mandatory disclosure (GPS location printed on campus photograph)",
+      "source_url": "https://www.gitam.edu/about/who-we-are",
+      "coordinate_reference_url": "https://iqac.gitam.edu/images/AICTE-BLR-Mandatory-Disclosure_2024-2025.pdf"
     }
   ]
 }
