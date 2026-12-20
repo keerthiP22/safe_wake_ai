@@ -678,6 +678,9 @@ async def get_routes(
         )
 
     routes = []
+    enrichment_deadline = (
+        asyncio.get_running_loop().time() + ROUTE_ENRICHMENT_BUDGET_SECONDS
+    )
 
     # =========================================================
     # PROCESS EACH ROUTE
@@ -709,9 +712,16 @@ async def get_routes(
             database_path = configured_database_path()
             if database_path.is_file():
                 try:
-                    local_context = await asyncio.wait_for(
-                        asyncio.to_thread(query_local_osm_context, geometry),
-                        timeout=2.0,
+                    local_context = await _run_bounded_route_work(
+                        query_local_osm_context,
+                        geometry,
+                        timeout_seconds=min(
+                            5.0,
+                            max(
+                                0.01,
+                                enrichment_deadline - asyncio.get_running_loop().time(),
+                            ),
+                        ),
                     )
                     local_context_metadata = {
                         "status": local_context["coverage_status"],
@@ -725,7 +735,13 @@ async def get_routes(
                         osm_data_source = "local_sqlite"
                     else:
                         osm_data_source = "openstreetmap_overpass"
-                except (LocalOSMContextError, ValueError, asyncio.TimeoutError) as local_error:
+                except (
+                    LocalOSMContextError,
+                    ValueError,
+                    asyncio.TimeoutError,
+                    _RouteWorkerTimeoutError,
+                    _RouteWorkerCapacityError,
+                ) as local_error:
                     local_context_metadata = {
                         "status": "unavailable",
                         "complete_coverage": False,
@@ -736,7 +752,8 @@ async def get_routes(
                 osm_data_source = "openstreetmap_overpass"
 
             if raw_osm is None:
-                raw_osm = await query_route_features(geometry=geometry)
+                async with asyncio.timeout_at(enrichment_deadline):
+                    raw_osm = await query_route_features(geometry=geometry)
 
             osm_features = extract_route_features(raw_osm)
 
@@ -927,20 +944,26 @@ async def get_routes(
             # the model probabilities by the length each road contributes to
             # this route. Do not score route-level averages as if they were
             # training rows.
-            road_feature_data = build_route_road_feature_vectors(
-                raw_osm,
-                geometry,
-            )
-            road_predictions = [
-                predict_safety(
-                    road["features"],
-                    feature_semantics=road_feature_data["feature_semantics"],
+            scoring_started = time.perf_counter()
+            road_feature_data, road_predictions, safety_prediction = (
+                await _run_bounded_route_work(
+                    _build_and_predict_route_roads,
+                    raw_osm,
+                    geometry,
+                    timeout_seconds=max(
+                        0.01,
+                        enrichment_deadline - asyncio.get_running_loop().time(),
+                    ),
                 )
-                for road in road_feature_data["roads"]
-            ]
-            safety_prediction = aggregate_road_predictions(
-                road_feature_data,
-                road_predictions,
+            )
+            _log_route_stage(
+                request_id,
+                "online_route_scoring",
+                scoring_started,
+                route_id=f"route_{index + 1}",
+                matched_road_count=len(road_feature_data["roads"]),
+                coverage_fraction=road_feature_data["coverage_fraction"],
+                deadline=enrichment_deadline,
             )
             ml_features = road_feature_data["route_features"]
             per_road_predictions = [
@@ -1126,6 +1149,18 @@ async def get_routes(
             osm_features["scoring_status"] = "insufficient_data"
             osm_features["scoring_error"] = str(exc)
             osm_status = "insufficient_data"
+            osm_error_message = str(exc)
+
+        except (
+            _RouteWorkerTimeoutError,
+            _RouteWorkerCapacityError,
+            TimeoutError,
+        ) as exc:
+            if osm_features is None:
+                osm_features = {}
+            osm_features["scoring_status"] = "unavailable"
+            osm_features["scoring_error"] = str(exc)
+            osm_status = "unavailable"
             osm_error_message = str(exc)
 
         except OSMError as exc:
@@ -1419,6 +1454,7 @@ async def get_routes(
     "recommendation": recommendation,
 
     "routes": routes,
+    "request_id": request_id,
 }
 
 # Contextual camera/video routes are intentionally unavailable until an
