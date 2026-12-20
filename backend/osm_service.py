@@ -385,7 +385,12 @@ def extract_route_features(
         # A training row represents a named highway way. Keep every
         # highway way (not crossings or lamp nodes), including values not
         # explicitly mapped by the encoder so they receive its unknown score.
-        if element.get("type") == "way" and isinstance(highway, str) and highway:
+        if (
+            element.get("type") == "way"
+            and isinstance(highway, str)
+            and highway
+            and highway not in {"crossing", "street_lamp"}
+        ):
             if highway != "crossing":
                 feature_ways.append(element)
                 road_type_values[highway] = road_type_values.get(highway, 0) + 1
