@@ -6,6 +6,7 @@ locally through SAFEWALK_GRAPH_PATH or data/offline/bengaluru_walk.graphml.
 from __future__ import annotations
 
 from functools import lru_cache
+import hashlib
 import json
 import math
 import os
@@ -84,7 +85,24 @@ def _load_graph_cached(path_text: str, modified_ns: int):
     graph, filter_summary = conservative_pedestrian_view(graph)
     if not graph.number_of_nodes() or not graph.number_of_edges():
         raise OfflineGraphUnavailable("No edges remain after conservative pedestrian-access filtering.")
+
+    digest = hashlib.sha256()
+    try:
+        with Path(path_text).open("rb") as graph_file:
+            for chunk in iter(lambda: graph_file.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except OSError as exc:
+        raise OfflineGraphUnavailable(f"Unable to hash the configured GraphML asset: {exc}") from exc
+
     graph.graph["safewalk_pedestrian_filter"] = filter_summary
+    graph.graph["safewalk_graph_provenance"] = {
+        "asset_path": path_text,
+        "sha256": digest.hexdigest(),
+        "file_size_bytes": Path(path_text).stat().st_size,
+        "graph_crs": "EPSG:4326",
+        "osm_data_date": graph.graph.get("created_date") or graph.graph.get("osm_data_date"),
+        "source": graph.graph.get("source") or graph.graph.get("created_with"),
+    }
     return graph
 
 
@@ -361,6 +379,7 @@ def build_offline_route_response(
             "node_count": graph.number_of_nodes(),
             "edge_count": graph.number_of_edges(),
             "pedestrian_filter": graph.graph.get("safewalk_pedestrian_filter"),
+            "provenance": graph.graph.get("safewalk_graph_provenance"),
             "max_endpoint_snap_distance_m": MAX_SNAP_DISTANCE_M,
             "network_requests_made": False,
         },
