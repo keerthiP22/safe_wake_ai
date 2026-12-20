@@ -24,6 +24,17 @@ class ModeAndContextEndpointTests(unittest.TestCase):
         self.assertIn("Yen/MPS", detail["message"])
         self.assertEqual(detail["available_modes"], ["online"])
 
+
+    def test_routing_capabilities_report_missing_local_graph_and_available_algorithms(self):
+        response = self.client.get("/api/routing/capabilities")
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertTrue(data["online"]["available"])
+        self.assertTrue(data["algorithms"]["yen"]["implemented"])
+        self.assertTrue(data["algorithms"]["mps1999"]["implemented"])
+        self.assertFalse(data["offline"]["available"])
+        self.assertFalse(data["contextual_live_monitoring"]["available"])
+
     def test_context_assessment_reports_no_camera_evidence(self):
         response = self.client.post(
             "/api/context/routes/route-123/assessment",
