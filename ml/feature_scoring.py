@@ -52,6 +52,10 @@ EXPLICIT_LIT_SCORES: dict[str, float] = {
 def _is_missing(value: Any) -> bool:
     if value is None:
         return True
+    if isinstance(value, str) and value.strip().lower() in {
+        "", "nan", "none", "<na>", "null", "__missing__",
+    }:
+        return True
     try:
         return math.isnan(float(value))
     except (TypeError, ValueError):
