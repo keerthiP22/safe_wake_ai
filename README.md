@@ -72,7 +72,7 @@ The checked-in `artifacts/safe-pedestrian-route/src/pages/home.tsx` is the dashb
 | Camera coverage / live contextual monitoring | **Unavailable**; no verified authorised camera registry or live source adapter is configured |
 | Local video TEST/DEMO | **Unavailable**; no allowlisted clip and compatible detector assets are configured |
 
-The UI exposes the offline routing option for continuity with the local product design, but the backend deliberately returns HTTP 409 with `offline_routing_not_configured` instead of silently substituting online ORS routes. Likewise, contextual endpoints return explicit empty/unavailable evidence; they do not fabricate camera coverage or activity.
+The dashboard displays offline routing as not configured and disables that route option. The backend also returns HTTP 409 with `offline_routing_not_configured` instead of silently substituting online ORS routes. Likewise, contextual endpoints return explicit empty/unavailable evidence; they do not fabricate camera coverage or activity.
 
 ## API endpoints
 
