@@ -5,6 +5,7 @@ locally through SAFEWALK_GRAPH_PATH or data/offline/bengaluru_walk.graphml.
 """
 from __future__ import annotations
 
+from datetime import date
 from functools import lru_cache
 import hashlib
 import json
