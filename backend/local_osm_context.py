@@ -3,6 +3,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 from contextlib import closing
+from datetime import datetime, timezone
+from functools import lru_cache
+import hashlib
 import json
 import math
 import os
@@ -52,6 +55,44 @@ def _pick(columns: set[str], aliases: tuple[str, ...], label: str) -> str:
     raise LocalOSMContextError(
         f"SQLite schema is missing the {label} column; expected one of {aliases!r}."
     )
+
+
+@lru_cache(maxsize=8)
+def _sha256_file(path_text: str, modified_ns: int, size_bytes: int) -> str:
+    del modified_ns, size_bytes
+    digest = hashlib.sha256()
+    with Path(path_text).open("rb") as file_handle:
+        for chunk in iter(lambda: file_handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _find_timestamp(value: Any) -> str | None:
+    timestamp_keys = {
+        "snapshot_timestamp", "collected_at", "collection_date",
+        "osm_snapshot_date", "timestamp", "generated_at", "created_at",
+    }
+    if isinstance(value, list):
+        for item in value:
+            result = _find_timestamp(item)
+            if result:
+                return result
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if str(key).strip().lower() in timestamp_keys and isinstance(item, str) and item.strip():
+                return item.strip()
+        for item in value.values():
+            result = _find_timestamp(item)
+            if result:
+                return result
+    return None
+
+
+def _table_count(connection: sqlite3.Connection, table: str) -> int:
+    try:
+        return int(connection.execute(f"SELECT COUNT(*) FROM {_quoted(table)}").fetchone()[0])
+    except sqlite3.Error as exc:
+        raise LocalOSMContextError(f"Unable to count local OSM table {table!r}.") from exc
 
 
 def _open_readonly(path: Path) -> sqlite3.Connection:
@@ -433,12 +474,32 @@ def query_local_osm_context(
             if element is not None:
                 elements.append(element)
 
+        try:
+            stat = path.stat()
+            database_hash = _sha256_file(str(path), stat.st_mtime_ns, stat.st_size)
+            metadata_count = _table_count(connection, "metadata")
+            manifest_count = _table_count(connection, "source_manifest")
+            timestamp = _find_timestamp(
+                _row_json_values(connection, "metadata")
+                + _row_json_values(connection, "source_manifest")
+            )
+        except OSError as exc:
+            raise LocalOSMContextError(f"Unable to read local OSM asset provenance: {exc}") from exc
+
         provenance = {
             "provider": "local_sqlite",
             "database_path": str(path),
-            "snapshot_timestamp": None,
-            "snapshot_timestamp_status": "unknown_from_available_metadata",
-            "source_manifest_present": True,
+            "sha256": database_hash,
+            "file_size_bytes": stat.st_size,
+            "file_modified_at_utc": datetime.fromtimestamp(
+                stat.st_mtime,
+                tz=timezone.utc,
+            ).isoformat(),
+            "snapshot_timestamp": timestamp,
+            "snapshot_timestamp_status": "available" if timestamp else "unknown_from_available_metadata",
+            "metadata_record_count": metadata_count,
+            "source_manifest_record_count": manifest_count,
+            "source_manifest_present": manifest_count > 0,
         }
         return {
             "status": "complete" if complete else "incomplete",
