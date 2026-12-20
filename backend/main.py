@@ -373,6 +373,9 @@ async def get_routes(
             sidewalk_coverage = osm_features.get(
                 "sidewalk_coverage"
             )
+            pedestrian_path_coverage = osm_features.get(
+                "pedestrian_path_coverage"
+            )
 
             if sidewalk_coverage is None:
 
@@ -587,10 +590,22 @@ async def get_routes(
                 )
 
             # Pedestrian infrastructure
-            if pedestrian_path_coverage > 0:
+            if pedestrian_path_coverage is None:
+
+                caution_reasons.append(
+                    "Dedicated pedestrian-path information is unavailable in OSM"
+                )
+
+            elif pedestrian_path_coverage > 0:
 
                 positive_reasons.append(
-                    "Dedicated pedestrian infrastructure detected"
+                    "Dedicated pedestrian infrastructure is mapped along the route"
+                )
+
+            else:
+
+                caution_reasons.append(
+                    "No dedicated pedestrian paths are mapped along this route"
                 )
 
             # Crossings
