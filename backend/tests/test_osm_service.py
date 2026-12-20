@@ -258,6 +258,7 @@ class SharedFeatureScoringTests(unittest.TestCase):
         )
 
         self.assertEqual(score_surface_value("__missing__"), 0.5)
+        self.assertEqual(score_surface_value("<NA>"), 0.5)
         self.assertEqual(score_width_value("__missing__"), 0.5)
         self.assertAlmostEqual(
             weighted_score_distribution(
