@@ -106,7 +106,7 @@ Run the backend unit tests:
 python -m unittest discover -s backend/tests -v
 ```
 
-The GitHub Actions workflow runs these tests on pushes to `main` and `safewalk-completion`, and on pull requests targeting `main`.
+The GitHub Actions workflows run on pushes to `main` and on pull requests targeting `main`. The current feature branch is verified through its open pull request.
 
 ## ML dataset and model
 
@@ -126,7 +126,7 @@ The target labels are generated from infrastructure heuristics. Do not describe 
 
 ## Feature scoring notes
 
-The training script and route-time inference now share scalar encoders for road type, surface, foot access, explicit lighting and width. Route-time inputs are aggregated from OSM distributions, so the aggregated values are still approximations of per-road training rows. Missing or incomplete OSM coverage must remain visible and the model output must not be interpreted as observed safety risk.
+The API now constructs a separate 13-feature input row for each matched road, using the training encoders and per-road infrastructure association rules. Route geometry is sampled every 2 m and matched to full road geometries within 30 m; incomplete route coverage or unsupported road classes withholds scoring. Per-road model probabilities are aggregated by each road's contribution to route length. These outputs remain heuristic pseudo-label-derived infrastructure suitability estimates, not observed safety risk.
 
 
 ## Offline asset configuration
@@ -140,12 +140,21 @@ SAFEWALK_CONTEXT_DB_PATH=/absolute/path/to/bengaluru_context_20261212.sqlite
 
 Put the files under `data/offline/` if following the default paths. Keep large binary assets outside Git unless you deliberately set up an approved large-file delivery strategy. Verify the graph CRS, edge attributes and geographic bounds before using it. For the SQLite database, keep the original source manifest, metadata and checksum alongside the asset.
 
+## Project documentation
+
+- [System architecture](docs/ARCHITECTURE.md)
+- [Yen vs MPS 1999 algorithms](docs/ALGORITHMS.md)
+- [ML feature contract](docs/ML_FEATURE_CONTRACT.md)
+- [Offline GraphML and SQLite data assets](docs/OFFLINE_DATA.md)
+- [Reviewer demonstration script](docs/REVIEWER_DEMO.md)
+- [Automated test report](docs/TEST_REPORT.md)
+- [Completion checklist](docs/COMPLETION_CHECKLIST.md)
+
 ## Known work still required
 
-- Supply and validate the actual Bengaluru GraphML graph. The prior audit found the old graph's bounds excluded GITAM and Doddaballapura; endpoint snapping does not fix missing geographic coverage.
-- Supply the actual `bengaluru_context_20261212.sqlite` index and verify its real schema/metadata against the provider; current tests use a synthetic SQLite fixture with the documented schema.
-- Restore the newer per-road feature-vector builder, semantics validator and route-length-weighted prediction aggregation from the local source. Do not treat current legacy route-level feature aggregates as identical to the 13-feature per-road model pipeline.
-- Add route-level local SQLite feature parity tests against live Overpass fixtures for supported roads, missing tags, Polygon geometries and exact coverage boundaries.
-- The offline API currently returns route candidates and geometry but withholds suitability scores until that per-road adapter is validated.
-- Add real end-to-end route tests using documented Bengaluru graph areas and run a manual live smoke test with configured ORS/Overpass credentials.
-- Camera-assisted monitoring remains unavailable until an authorised camera registry/feed is supplied. Browser GPS journey tracking is opt-in and foreground/page-session only.
+- Supply and validate the actual Bengaluru GraphML graph. The previous audit found the older graph's bounds excluded GITAM and Doddaballapura; endpoint snapping does not fix missing geographic coverage.
+- Supply the actual `bengaluru_context_20261212.sqlite` index and verify its real schema, metadata, source manifest, checksum and geographic coverage against the provider. Current SQLite tests use synthetic fixtures with the documented schema.
+- Verify the full local per-road pipeline against the actual database and documented Bengaluru routes. Synthetic fixtures test contracts, not real OSM completeness.
+- Run a manual online smoke test with configured ORS credentials and live OSM providers.
+- Configure authorised camera sources and a licensed video/model demo only if those assets and rights are available. Until then contextual monitoring and TEST/DEMO processing remain unavailable.
+- Obtain independently labelled pedestrian observations before making real-world predictive safety claims. The current model learns heuristic pseudo labels.
