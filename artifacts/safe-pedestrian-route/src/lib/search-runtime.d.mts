@@ -17,6 +17,8 @@ export function fetchWithDeadline(
   timeoutMs?: number,
 ): Promise<Response>;
 
+export function normalizeNearbyCategoryQuery(query: string): string;
+
 export function searchCacheKey(
   query: string,
   near?: { latitude: number; longitude: number } | null,
