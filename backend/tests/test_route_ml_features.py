@@ -123,6 +123,9 @@ class RouteFeatureTests(unittest.TestCase):
 
     def test_local_category_crossing_ways_and_lit_nodes_are_matched_as_points(self):
         raw = self._osm()
+        # Local road rows are explicitly classified and must not be counted
+        # again as independent lit-feature records just because lit=yes exists.
+        raw["elements"][0]["source_category"] = "roads"
         raw["elements"].extend([
             {
                 "type": "way", "id": 104,
@@ -143,15 +146,6 @@ class RouteFeatureTests(unittest.TestCase):
                 "geometry_geojson": {
                     "type": "Point", "coordinates": [77.6004, 12.9704]
                 },
-            },
-            {
-                "type": "way", "id": 106,
-                "source_category": "roads",
-                "tags": {"highway": "footway", "lit": "yes"},
-                "geometry": [
-                    {"lon": 77.6000, "lat": 12.9700},
-                    {"lon": 77.6005, "lat": 12.9705},
-                ],
             },
         ])
         result = build_route_road_feature_vectors(raw, self._route())
