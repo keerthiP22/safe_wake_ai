@@ -130,6 +130,28 @@ def _node_point(element: dict[str, Any]):
 def _infrastructure_point(element: dict[str, Any]):
     tags = element.get("tags") or {}
     element_type = str(element.get("type") or "").lower()
+    source_category = str(element.get("source_category") or "").strip().lower()
+
+    # Local SQLite rows carry an explicit collection category. Prefer it over
+    # incidental tags on a road record (for example, lit=yes on a road way).
+    local_category_map = {
+        "crossings": "crossing",
+        "street_lamps": "street_lamp",
+        "lit_features": "lit_feature",
+    }
+    if source_category in local_category_map:
+        if element_type == "node":
+            point = _node_point(element)
+        else:
+            geometry = _geometry_from_element(element)
+            try:
+                point = geometry.representative_point() if geometry is not None else None
+            except Exception:
+                point = None
+        return local_category_map[source_category], point
+
+    # Online Overpass responses do not necessarily include source_category;
+    # preserve their existing tag-based interpretation.
     highway = tags.get("highway")
     if element_type == "node" and highway in {"crossing", "street_lamp"}:
         return highway, _node_point(element)

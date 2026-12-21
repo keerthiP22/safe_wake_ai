@@ -121,6 +121,53 @@ class RouteFeatureTests(unittest.TestCase):
         self.assertEqual(result["roads"][0]["geometry_type"], "Polygon")
         self.assertNotIn("area", result["roads"][0]["observed_tags"])
 
+    def test_local_category_crossing_ways_and_lit_nodes_are_matched_as_points(self):
+        raw = self._osm()
+        raw["elements"].extend([
+            {
+                "type": "way", "id": 104,
+                "source_category": "crossings",
+                "tags": {"highway": "footway", "footway": "crossing"},
+                "geometry_type": "LineString",
+                "geometry_geojson": {
+                    "type": "LineString",
+                    "coordinates": [[77.6001, 12.9701], [77.6003, 12.9703]],
+                },
+            },
+            {
+                "type": "node", "id": 105,
+                "source_category": "lit_features",
+                "lat": 12.9704, "lon": 77.6004,
+                "tags": {"lit": "yes"},
+                "geometry_type": "Point",
+                "geometry_geojson": {
+                    "type": "Point", "coordinates": [77.6004, 12.9704]
+                },
+            },
+            {
+                "type": "way", "id": 106,
+                "source_category": "roads",
+                "tags": {"highway": "footway", "lit": "yes"},
+                "geometry": [
+                    {"lon": 77.6000, "lat": 12.9700},
+                    {"lon": 77.6005, "lat": 12.9705},
+                ],
+            },
+        ])
+        result = build_route_road_feature_vectors(raw, self._route())
+        self.assertEqual(
+            sum(road["infrastructure_counts"]["crossing"] for road in result["roads"]),
+            2,
+        )
+        self.assertEqual(
+            sum(road["infrastructure_counts"]["lit_feature"] for road in result["roads"]),
+            0,
+        )
+        self.assertEqual(
+            sum(road["infrastructure_counts"]["street_lamp"] for road in result["roads"]),
+            1,
+        )
+
     def test_aggregates_predictions_by_matched_route_length(self):
         feature_data = {
             "coverage_fraction": 1.0,

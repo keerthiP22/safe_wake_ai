@@ -123,6 +123,72 @@ class LocalOSMContextTests(unittest.TestCase):
             "coordinates": [[77.600, 12.970], [77.610, 12.970]],
         }
 
+
+    def _manifest_coverage(self, *, missing_pairs=None, unresolved_pairs=None):
+        tiles = [
+            {
+                "tile_id": "tile-west",
+                "bounds_wsen": [77.59, 12.96, 77.605, 12.98],
+                "boundary": {
+                    "type": "Polygon",
+                    "coordinates": [[
+                        [77.59, 12.96], [77.605, 12.96],
+                        [77.605, 12.98], [77.59, 12.98],
+                        [77.59, 12.96],
+                    ]],
+                },
+            },
+            {
+                "tile_id": "tile-east",
+                "bounds_wsen": [77.605, 12.96, 77.62, 12.98],
+                "boundary": {
+                    "type": "Polygon",
+                    "coordinates": [[
+                        [77.605, 12.96], [77.62, 12.96],
+                        [77.62, 12.98], [77.605, 12.98],
+                        [77.605, 12.96],
+                    ]],
+                },
+            },
+        ]
+        categories = ["pedestrian_roads", "crossings", "street_lamps", "lit_features"]
+        missing_pairs = set(missing_pairs or [])
+        unresolved_pairs = set(unresolved_pairs or [])
+        successful = []
+        for tile in tiles:
+            for category in categories:
+                pair = (tile["tile_id"], category)
+                if pair in missing_pairs:
+                    continue
+                successful.append({
+                    "tile_id": tile["tile_id"],
+                    "category": category,
+                    "status": "resumed_empty" if category == "street_lamps" else "resumed",
+                })
+        unresolved = [
+            {"tile_id": tile_id, "category": category, "error": "fixture unresolved"}
+            for tile_id, category in unresolved_pairs
+        ]
+        manifest = {
+            "tiles": tiles,
+            "query_definitions": {category: {} for category in categories},
+            "successful_queries": successful,
+            "failed_queries": [{"tile_id": "tile-east", "category": "crossings"}],
+            "resolved_failed_queries": [{"tile_id": "tile-east", "category": "crossings"}],
+            "failed_or_incomplete_queries": unresolved,
+            "query_completion": {
+                "all_categories_complete": not missing_pairs and not unresolved_pairs,
+                "all_tiles_covered": not missing_pairs and not unresolved_pairs,
+                "completed_tile_category_queries": len(successful),
+                "expected_tile_category_queries": len(tiles) * len(categories),
+            },
+        }
+        self.connection.execute(
+            "INSERT OR REPLACE INTO metadata (key, value) VALUES (?, ?)",
+            ("collection_metadata", json.dumps(manifest)),
+        )
+        self.connection.commit()
+
     def test_missing_database_is_reported_not_treated_as_empty_context(self):
         missing = Path(self.temp.name) / "absent.sqlite"
         with self.assertRaisesRegex(LocalOSMContextError, "not found"):
@@ -204,6 +270,60 @@ class LocalOSMContextTests(unittest.TestCase):
         with self.assertRaises(sqlite3.OperationalError):
             readonly.execute("CREATE TABLE should_not_exist (id INTEGER)")
         readonly.close()
+
+
+    def test_collection_manifest_successful_tile_queries_establish_corridor_coverage(self):
+        self._manifest_coverage()
+        self._insert("roads", "way", "100", LineString([(77.604, 12.970), (77.606, 12.970)]), {"highway": "footway"})
+        self.connection.commit()
+        result = query_local_osm_context(self._route(), database_path=self.path)
+        self.assertTrue(result["complete_coverage"])
+        self.assertEqual(result["coverage_status"], "complete")
+        self.assertEqual(
+            result["coverage_evidence_by_category"],
+            {
+                "roads": "collection_manifest_tile_queries",
+                "crossings": "collection_manifest_tile_queries",
+                "street_lamps": "collection_manifest_tile_queries",
+                "lit_features": "collection_manifest_tile_queries",
+            },
+        )
+
+    def test_collection_manifest_missing_tile_category_stays_incomplete(self):
+        self._manifest_coverage(missing_pairs={("tile-east", "crossings")})
+        self.connection.commit()
+        result = query_local_osm_context(self._route(), database_path=self.path)
+        self.assertFalse(result["complete_coverage"])
+        self.assertFalse(result["coverage_by_category"]["crossings"])
+        self.assertTrue(result["coverage_by_category"]["roads"])
+
+    def test_collection_manifest_unresolved_query_overrides_success_record(self):
+        self._manifest_coverage(
+            unresolved_pairs={("tile-east", "street_lamps")}
+        )
+        self.connection.commit()
+        result = query_local_osm_context(self._route(), database_path=self.path)
+        self.assertFalse(result["complete_coverage"])
+        self.assertFalse(result["coverage_by_category"]["street_lamps"])
+        self.assertTrue(result["coverage_by_category"]["crossings"])
+
+    def test_collection_manifest_preserves_valid_non_node_crossings_and_lit_geometries(self):
+        self._manifest_coverage()
+        self._insert(
+            "crossings", "way", "201",
+            LineString([(77.604, 12.970), (77.606, 12.970)]),
+            {"highway": "footway", "footway": "crossing"},
+        )
+        self._insert(
+            "lit_features", "node", "301",
+            Point(77.605, 12.970),
+            {"lit": "yes"},
+        )
+        self.connection.commit()
+        result = query_local_osm_context(self._route(), database_path=self.path)
+        records = {(item["source_category"], item["type"], item["id"]) for item in result["elements"]}
+        self.assertIn(("crossings", "way", "201"), records)
+        self.assertIn(("lit_features", "node", "301"), records)
 
 
 if __name__ == "__main__":

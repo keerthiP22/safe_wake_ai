@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 from pyproj import CRS, Transformer
 from shapely import wkb
-from shapely.geometry import LineString, Point, box, mapping
+from shapely.geometry import LineString, Point, box, mapping, shape
 from shapely.ops import transform, unary_union
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -205,6 +205,146 @@ def _row_json_values(connection: sqlite3.Connection, table: str) -> list[Any]:
     return values
 
 
+
+def _metadata_documents(connection: sqlite3.Connection) -> dict[str, Any]:
+    """Read keyed metadata JSON documents across supported index schema versions."""
+    columns = _table_columns(connection, "metadata")
+    key_column = _pick(columns, ("key", "name"), "metadata key")
+    value_column = _pick(columns, ("value_json", "value", "json_value"), "metadata value")
+    documents: dict[str, Any] = {}
+    try:
+        rows = connection.execute(
+            f"SELECT {_quoted(key_column)}, {_quoted(value_column)} FROM metadata"
+        ).fetchall()
+    except sqlite3.Error as exc:
+        raise LocalOSMContextError("Unable to read keyed local OSM metadata.") from exc
+    for row in rows:
+        key = str(row[0])
+        raw = row[1]
+        try:
+            documents[key] = json.loads(raw) if isinstance(raw, str) else raw
+        except (json.JSONDecodeError, TypeError):
+            continue
+    return documents
+
+
+def _manifest_tile_geometry(tile: dict[str, Any]):
+    """Resolve a tile's actual polygon, with its recorded W/S/E/N bounds as fallback."""
+    boundary = tile.get("boundary")
+    if isinstance(boundary, dict):
+        try:
+            candidate = shape(boundary)
+            if (
+                not candidate.is_empty
+                and candidate.is_valid
+                and candidate.geom_type in {"Polygon", "MultiPolygon"}
+            ):
+                west, south, east, north = candidate.bounds
+                if -180 <= west <= east <= 180 and -90 <= south <= north <= 90:
+                    return candidate
+        except Exception:
+            pass
+    bounds = _bbox_from_record(tile)
+    if bounds is None:
+        return None
+    west, south, east, north = bounds
+    if not (-180 <= west <= east <= 180 and -90 <= south <= north <= 90):
+        return None
+    candidate = box(west, south, east, north)
+    return candidate if not candidate.is_empty and candidate.is_valid else None
+
+
+def _collection_manifest_coverage(connection: sqlite3.Connection) -> dict[str, Any]:
+    """Build trustworthy coverage from final per-tile query outcomes and tile polygons.
+
+    A study-area bounding box or the presence of feature records is not enough.
+    A category covers a tile only when its tile/category query has a recognised
+    completed outcome. Empty query results are valid completed observations.
+    Historical retry failures are ignored when the same pair later completed;
+    entries still present in failed_or_incomplete_queries override that success.
+    """
+    documents = _metadata_documents(connection)
+    manifest = documents.get("collection_metadata")
+    if not isinstance(manifest, dict):
+        return {}
+
+    raw_tiles = manifest.get("tiles")
+    definitions = manifest.get("query_definitions")
+    successful_queries = manifest.get("successful_queries")
+    unresolved_queries = manifest.get("failed_or_incomplete_queries", [])
+    if (
+        not isinstance(raw_tiles, list)
+        or not isinstance(definitions, dict)
+        or not isinstance(successful_queries, list)
+        or not isinstance(unresolved_queries, list)
+    ):
+        return {}
+
+    expected_categories = {
+        _normal_category(category)
+        for category in definitions
+        if _normal_category(category) in REQUIRED_COVERAGE_CATEGORIES
+    }
+    if not set(REQUIRED_COVERAGE_CATEGORIES).issubset(expected_categories):
+        return {}
+
+    tile_geometries: dict[str, Any] = {}
+    for tile in raw_tiles:
+        if not isinstance(tile, dict) or tile.get("tile_id") is None:
+            continue
+        geometry = _manifest_tile_geometry(tile)
+        if geometry is not None:
+            tile_geometries[str(tile["tile_id"])] = geometry
+    if not tile_geometries:
+        return {}
+
+    successful_statuses = {
+        "downloaded", "resumed", "empty", "resumed_empty",
+        "success", "ok", "complete", "completed", "valid_empty",
+    }
+    successful_pairs: set[tuple[str, str]] = set()
+    for query in successful_queries:
+        if not isinstance(query, dict):
+            continue
+        tile_id = query.get("tile_id")
+        category = _normal_category(query.get("category"))
+        status = str(query.get("status") or "").strip().lower()
+        if (
+            tile_id is not None
+            and str(tile_id) in tile_geometries
+            and category in REQUIRED_COVERAGE_CATEGORIES
+            and status in successful_statuses
+        ):
+            successful_pairs.add((str(tile_id), category))
+
+    unresolved_pairs: set[tuple[str, str]] = set()
+    has_unscoped_unresolved_query = False
+    for query in unresolved_queries:
+        if not isinstance(query, dict):
+            has_unscoped_unresolved_query = True
+            continue
+        tile_id = query.get("tile_id")
+        category = _normal_category(query.get("category"))
+        if tile_id is None or category not in REQUIRED_COVERAGE_CATEGORIES:
+            has_unscoped_unresolved_query = True
+        else:
+            unresolved_pairs.add((str(tile_id), category))
+    if has_unscoped_unresolved_query:
+        return {}
+
+    grouped: dict[str, list[Any]] = defaultdict(list)
+    for tile_id, category in successful_pairs - unresolved_pairs:
+        geometry = tile_geometries.get(tile_id)
+        if geometry is not None:
+            grouped[category].append(geometry)
+
+    return {
+        category: unary_union(polygons)
+        for category, polygons in grouped.items()
+        if polygons
+    }
+
+
 def _normal_category(value: Any) -> str | None:
     text = str(value or "").strip().lower().replace("-", "_").replace(" ", "_")
     if "cross" in text:
@@ -219,7 +359,7 @@ def _normal_category(value: Any) -> str | None:
 
 
 def _bbox_from_record(record: dict[str, Any]) -> tuple[float, float, float, float] | None:
-    for field in ("bbox", "bounds", "extent", "bounding_box"):
+    for field in ("bbox", "bounds", "bounds_wsen", "bbox_wsen", "extent", "bounding_box"):
         value = record.get(field)
         if isinstance(value, dict):
             try:
@@ -279,7 +419,7 @@ def _collect_coverage_records(
         )
         success_flag = value.get("success", value.get("query_succeeded"))
         status = str(raw_status or inherited_status or "").strip().lower()
-        succeeded = status in {"ok", "success", "complete", "completed", "empty", "valid_empty"} or success_flag is True
+        succeeded = status in {"ok", "success", "complete", "completed", "empty", "valid_empty", "downloaded", "resumed", "resumed_empty"} or success_flag is True
         if bounds and category and succeeded:
             west, south, east, north = bounds
             if -180 <= west <= east <= 180 and -90 <= south <= north <= 90:
@@ -298,6 +438,14 @@ def _coverage_unions(connection: sqlite3.Connection) -> dict[str, Any]:
     grouped: dict[str, list[Any]] = defaultdict(list)
     for record in records:
         grouped[record["category"]].append(box(*record["bounds"]))
+
+    # The December collection stores per-tile success outcomes separately from
+    # its tile polygon list. Join those records before declaring category
+    # coverage; never infer completeness from source feature extents alone.
+    manifest_coverage = _collection_manifest_coverage(connection)
+    for category, geometry in manifest_coverage.items():
+        grouped[category].append(geometry)
+
     return {
         category: unary_union(polygons)
         for category, polygons in grouped.items()
@@ -364,17 +512,20 @@ def _overpass_element(
     source_attributes: dict[str, Any],
 ) -> dict[str, Any] | None:
     normalized_type = str(element_type).lower()
+    if normalized_type not in {"node", "way", "relation"} or geometry.is_empty or not geometry.is_valid:
+        return None
     if category == "roads":
+        # Road scoring requires full OSM highway ways; do not turn arbitrary
+        # point or relation records into routable road features.
         if normalized_type != "way" or not isinstance(tags.get("highway"), str):
             return None
-    elif category == "crossings":
-        if normalized_type != "node" or tags.get("highway") != "crossing":
-            return None
-    elif category == "street_lamps":
-        if normalized_type != "node" or tags.get("highway") != "street_lamp":
-            return None
-    elif category == "lit_features":
-        if normalized_type != "way" or "lit" not in tags:
+    elif category in {"crossings", "street_lamps", "lit_features"}:
+        # These categories were selected by their collection query. Preserve
+        # their valid OSM geometry types (including crossing ways, lit nodes,
+        # polygons and relation geometries) for downstream training semantics.
+        if geometry.geom_type not in {
+            "Point", "LineString", "Polygon", "MultiLineString", "MultiPolygon"
+        }:
             return None
     else:
         return None
@@ -426,6 +577,7 @@ def query_local_osm_context(
 
     with closing(_open_readonly(path)) as connection:
         schema = _validate_schema(connection, path)
+        manifest_coverage = _collection_manifest_coverage(connection)
         coverage = _coverage_unions(connection)
 
         complete_by_category = {
@@ -497,9 +649,41 @@ def query_local_osm_context(
         except OSError as exc:
             raise LocalOSMContextError(f"Unable to read local OSM asset provenance: {exc}") from exc
 
+        metadata_documents = _metadata_documents(connection)
+        collection_metadata = metadata_documents.get("collection_metadata")
+        collection_completion = (
+            collection_metadata.get("query_completion", {})
+            if isinstance(collection_metadata, dict)
+            else {}
+        )
         provenance = {
             "provider": "local_sqlite",
             "database_path": str(path),
+            "collection_run_id": (
+                collection_metadata.get("run_id")
+                if isinstance(collection_metadata, dict)
+                else None
+            ),
+            "collection_completed_tile_category_queries": (
+                collection_completion.get("completed_tile_category_queries")
+                if isinstance(collection_completion, dict)
+                else None
+            ),
+            "collection_expected_tile_category_queries": (
+                collection_completion.get("expected_tile_category_queries")
+                if isinstance(collection_completion, dict)
+                else None
+            ),
+            "collection_all_categories_complete": (
+                collection_completion.get("all_categories_complete")
+                if isinstance(collection_completion, dict)
+                else None
+            ),
+            "collection_all_tiles_covered": (
+                collection_completion.get("all_tiles_covered")
+                if isinstance(collection_completion, dict)
+                else None
+            ),
             "sha256": database_hash,
             "file_size_bytes": stat.st_size,
             "file_modified_at_utc": datetime.fromtimestamp(
@@ -517,6 +701,16 @@ def query_local_osm_context(
             "coverage_status": coverage_status,
             "complete_coverage": complete,
             "coverage_by_category": complete_by_category,
+            "coverage_evidence_by_category": {
+                category: (
+                    "collection_manifest_tile_queries"
+                    if category in manifest_coverage
+                    else "legacy_metadata_coverage_boxes"
+                    if category in coverage
+                    else "unknown"
+                )
+                for category in REQUIRED_COVERAGE_CATEGORIES
+            },
             "required_coverage_categories": list(REQUIRED_COVERAGE_CATEGORIES),
             "buffer_m": float(buffer_m),
             "route_length_m": round(route_length_m, 2),
