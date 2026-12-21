@@ -139,7 +139,11 @@ def _infrastructure_point(element: dict[str, Any]):
         "street_lamps": "street_lamp",
         "lit_features": "lit_feature",
     }
-    if source_category in local_category_map:
+    if source_category:
+        if source_category not in local_category_map:
+            # A local road row may itself have lit=yes; that is an explicit
+            # road tag, not a separate lit-feature record.
+            return None, None
         if element_type == "node":
             point = _node_point(element)
         else:
@@ -261,6 +265,11 @@ def build_route_road_feature_vectors(
     roads: list[dict[str, Any]] = []
     road_key_to_index: dict[tuple[str, str], int] = {}
     for element in elements:
+        source_category = str(element.get("source_category") or "").strip().lower()
+        if source_category and source_category != "roads":
+            # Locally indexed crossing/lighting ways are context features,
+            # not candidate road geometries for route-to-road matching.
+            continue
         if str(element.get("type") or "").lower() != "way":
             continue
         tags = element.get("tags")

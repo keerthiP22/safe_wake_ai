@@ -155,13 +155,14 @@ class RouteFeatureTests(unittest.TestCase):
             },
         ])
         result = build_route_road_feature_vectors(raw, self._route())
+        self.assertEqual(len(result["roads"]), 2)
         self.assertEqual(
             sum(road["infrastructure_counts"]["crossing"] for road in result["roads"]),
             2,
         )
         self.assertEqual(
             sum(road["infrastructure_counts"]["lit_feature"] for road in result["roads"]),
-            0,
+            1,
         )
         self.assertEqual(
             sum(road["infrastructure_counts"]["street_lamp"] for road in result["roads"]),
