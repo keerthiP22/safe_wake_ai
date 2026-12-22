@@ -865,8 +865,10 @@ async def search_nearby_places(
 
     if normalized_category:
         category_selectors = NEARBY_ASSISTANCE_TAGS[normalized_category]
+        # Do not require the primary "name" tag in the Overpass filter:
+        # some mapped places have only name:en, which is handled below.
         selectors = [
-            f'nwr["name"]["{key}"="{value}"](around:{radius_m},{latitude:.6f},{longitude:.6f});'
+            f'nwr["{key}"="{value}"](around:{radius_m},{latitude:.6f},{longitude:.6f});'
             for key, value in category_selectors
         ]
     else:
