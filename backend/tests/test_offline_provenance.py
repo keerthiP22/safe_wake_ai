@@ -69,6 +69,26 @@ class OfflineGraphProvenanceTests(unittest.TestCase):
         with self.assertRaisesRegex(OfflineGraphUnavailable, "source-file SHA-256"):
             _load_graph_provenance(self.graph_path, self.digest)
 
+    def test_checksum_verified_graph_allows_explicitly_unrecorded_source_url(self):
+        payload = self._payload()
+        payload.pop("source_url")
+        payload["source_url_status"] = "not_recorded"
+        payload["source_description"] = (
+            "Locally supplied OSM XML extract; original download URL was not recorded."
+        )
+        self._write_sidecar(payload)
+        result = _load_graph_provenance(self.graph_path, self.digest)
+        self.assertEqual(result["integrity_status"], "checksum_verified_source_url_unrecorded")
+        self.assertIsNone(result["source_url"])
+
+    def test_unrecorded_source_url_requires_explicit_description(self):
+        payload = self._payload()
+        payload.pop("source_url")
+        payload["source_url_status"] = "not_recorded"
+        self._write_sidecar(payload)
+        with self.assertRaisesRegex(OfflineGraphUnavailable, "source URL or explicitly state"):
+            _load_graph_provenance(self.graph_path, self.digest)
+
     def test_missing_sidecar_keeps_legacy_graph_but_marks_it_unverified(self):
         result = _load_graph_provenance(self.graph_path, self.digest)
         self.assertEqual(result["integrity_status"], "legacy_unverified")

@@ -29,13 +29,12 @@ A reproducible builder is available:
 ```bash
 python -m backend.build_offline_graph \
   --input /absolute/path/to/bengaluru.osm \
-  --source-url https://example.org/path/to/the-original-extract.osm \
-  --collection-date 2026-12-12 \
+  --collection-date YYYY-MM-DD \
   --require-point 13.287571,77.596896 \
   --require-point 12.971600,77.594600
 ```
 
-Replace the example source URL and collection date with the actual extract provenance. The example coverage points represent the GITAM Bengaluru campus and central Bengaluru; use the actual start/destination areas intended for the reviewer demonstration. Repeat `--require-point` for every required coverage checkpoint. Each point must snap to a retained pedestrian edge within 500 m or the build fails.
+The builder writes to `data/offline/bengaluru_walk_candidate.graphml` by default so the existing graph is not overwritten. Supply `--source-url` only when the original HTTP(S) download URL is known; otherwise omit it and the sidecar records that the original URL was not recorded. Never invent a source URL or infer the data date from the filename. `--collection-date` must be the actual extract date. The example coverage points represent the GITAM Bengaluru campus and central Bengaluru; add Doddaballapura and the exact reviewer start/destination points using repeated `--require-point` arguments. Repeat `--require-point` for every required coverage checkpoint. Each point must snap to a retained pedestrian edge within 500 m or the build fails.
 
 The builder reads only a local `.osm` or `.xml` file; it does not call Overpass or download data. It preserves directed graph edges, retains disconnected components, records the input SHA-256 and source metadata, applies the conservative pedestrian filter, validates positive edge lengths and WGS84 coordinates, then writes GraphML plus a JSON provenance sidecar atomically. If the source is PBF, convert it to OSM XML with an OSM data utility before invoking the script.
 

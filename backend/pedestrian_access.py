@@ -29,7 +29,14 @@ def pedestrian_edge_decision(data: dict[str, Any]) -> tuple[bool, str]:
     if highways & DISALLOWED_HIGHWAYS:
         return False, "motorway_or_non_walkable_road_class"
 
-    foot_access = _values(data.get("foot:access")) or _values(data.get("foot"))
+    # OSM's pedestrian-specific key is access:foot. Keep the legacy
+    # foot:access spelling as a compatibility fallback, then use the common
+    # foot tag. Any explicit pedestrian access value overrides generic access.
+    foot_access = (
+        _values(data.get("foot"))
+        or _values(data.get("access:foot"))
+        or _values(data.get("foot:access"))
+    )
     generic_access = _values(data.get("access"))
 
     # Explicit pedestrian access takes precedence over the generic access tag.

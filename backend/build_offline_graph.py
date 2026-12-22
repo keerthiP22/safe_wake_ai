@@ -17,9 +17,9 @@ from typing import Any
 from backend.offline_osm_service import MAX_SNAP_DISTANCE_M, snap_endpoint
 from backend.pedestrian_access import conservative_pedestrian_view
 
-DEFAULT_OUTPUT = Path(__file__).resolve().parent.parent / "data" / "offline" / "bengaluru_walk.graphml"
+DEFAULT_OUTPUT = Path(__file__).resolve().parent.parent / "data" / "offline" / "bengaluru_walk_candidate.graphml"
 REQUIRED_WAY_TAGS = (
-    "highway", "foot", "foot:access", "foot:forward", "foot:backward",
+    "highway", "foot", "access:foot", "foot:access", "foot:forward", "foot:backward",
     "access", "motor_vehicle", "service", "oneway", "oneway:foot",
     "surface", "width", "sidewalk", "lit",
 )
@@ -153,7 +153,7 @@ def build_graph(
     input_xml: Path,
     output_graphml: Path,
     *,
-    source_url: str,
+    source_url: str | None,
     collection_date: str,
     required_points: list[tuple[float, float]],
 ) -> dict[str, Any]:
@@ -162,8 +162,8 @@ def build_graph(
         raise FileNotFoundError(f"OSM XML extract not found: {input_xml}")
     if input_xml.suffix.lower() not in {".osm", ".xml"}:
         raise ValueError("Input must be a local .osm or .xml extract; PBF is not read directly.")
-    if not source_url.strip().startswith(("https://", "http://")):
-        raise ValueError("--source-url must identify the original HTTP(S) download source.")
+    if source_url is not None and not source_url.strip().startswith(("https://", "http://")):
+        raise ValueError("--source-url, when supplied, must be an original HTTP(S) download URL.")
     try:
         parsed_date = date.fromisoformat(collection_date)
     except ValueError as exc:
@@ -202,6 +202,12 @@ def build_graph(
         "builder": "backend.build_offline_graph",
         "builder_version": 1,
         "source_url": source_url,
+        "source_url_status": "recorded" if source_url else "not_recorded",
+        "source_description": (
+            "Original download URL supplied by the user."
+            if source_url else
+            "Locally supplied OSM XML extract; original download URL was not recorded."
+        ),
         "source_file_name": input_xml.name,
         "source_file_sha256": input_hash,
         "source_file_size_bytes": input_xml.stat().st_size,
@@ -216,7 +222,7 @@ def build_graph(
         "validation": validation,
     }
     graph.graph["created_date"] = parsed_date.isoformat()
-    graph.graph["source"] = source_url
+    graph.graph["source"] = source_url or provenance["source_description"]
     graph.graph["safewalk_provenance_json"] = json.dumps(
         provenance, sort_keys=True, separators=(",", ":")
     )
@@ -280,7 +286,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--input", type=Path, required=True, help="Local .osm/.xml extract.")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="Output GraphML path.")
-    parser.add_argument("--source-url", required=True, help="Original HTTP(S) source URL for the extract.")
+    parser.add_argument("--source-url", default=None, help="Original HTTP(S) download URL, when known; do not invent one.")
     parser.add_argument("--collection-date", required=True, help="OSM extract date (YYYY-MM-DD).")
     parser.add_argument(
         "--require-point",

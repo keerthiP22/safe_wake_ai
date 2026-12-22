@@ -23,6 +23,10 @@ class OfflineGraphBuilderTests(unittest.TestCase):
         )
         return graph
 
+    def test_default_output_uses_candidate_name_not_existing_demo_graph(self):
+        from backend.build_offline_graph import DEFAULT_OUTPUT
+        self.assertEqual(DEFAULT_OUTPUT.name, "bengaluru_walk_candidate.graphml")
+
     def test_parse_required_point_and_reject_invalid_coordinates(self):
         self.assertEqual(parse_required_point("12.97, 77.6"), (12.97, 77.6))
         with self.assertRaises(Exception):

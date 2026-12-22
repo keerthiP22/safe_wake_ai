@@ -100,8 +100,20 @@ def _load_graph_provenance(
     ):
         raise OfflineGraphUnavailable("Graph provenance sidecar has no valid source-file SHA-256.")
     source_url = payload.get("source_url")
-    if not isinstance(source_url, str) or not source_url.startswith(("https://", "http://")):
-        raise OfflineGraphUnavailable("Graph provenance sidecar has no valid HTTP(S) source URL.")
+    source_url_status = payload.get("source_url_status")
+    if source_url is not None:
+        if not isinstance(source_url, str) or not source_url.startswith(("https://", "http://")):
+            raise OfflineGraphUnavailable("Graph provenance sidecar has an invalid HTTP(S) source URL.")
+        if source_url_status not in (None, "recorded"):
+            raise OfflineGraphUnavailable("Graph provenance source URL status conflicts with its URL.")
+        integrity_status = "verified"
+    else:
+        description = payload.get("source_description")
+        if source_url_status != "not_recorded" or not isinstance(description, str) or not description.strip():
+            raise OfflineGraphUnavailable(
+                "Graph provenance must include a valid source URL or explicitly state that the URL was not recorded."
+            )
+        integrity_status = "checksum_verified_source_url_unrecorded"
     try:
         date.fromisoformat(str(payload.get("collection_date")))
     except ValueError as exc:
@@ -110,7 +122,7 @@ def _load_graph_provenance(
     return {
         **embedded,
         **payload,
-        "integrity_status": "verified",
+        "integrity_status": integrity_status,
         "provenance_sidecar": str(sidecar),
     }
 
