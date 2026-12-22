@@ -19,6 +19,14 @@ import pandas as pd
 from shapely.geometry import shape, Point
 from shapely.strtree import STRtree
 
+from ml.feature_scoring import (
+    score_road_type_value,
+    score_surface_value,
+    score_foot_access_value,
+    score_explicit_lit_value,
+    score_width_value,
+)
+
 
 # =========================================================
 # Paths
@@ -193,165 +201,24 @@ def associate_points_to_roads(roads, points_df, label):
 # =========================================================
 
 def encode_road_type(value):
-    """
-    Infrastructure suitability contribution from road type.
-    """
-
-    if pd.isna(value):
-        return 0.0
-
-    mapping = {
-        "pedestrian": 1.00,
-        "footway": 0.90,
-        "path": 0.75,
-        "living_street": 0.65,
-        "residential": 0.60,
-        "service": 0.50,
-        "tertiary": 0.50,
-        "secondary": 0.45,
-        "primary": 0.35,
-        "major": 0.30,
-    }
-
-    return mapping.get(
-        str(value).strip().lower(),
-        0.50,
-    )
+    return score_road_type_value(value)
 
 
 def encode_surface(value):
-    """
-    Surface suitability contribution.
-
-    Unknown remains neutral.
-    """
-
-    if pd.isna(value):
-        return 0.50
-
-    value = str(value).strip().lower()
-
-    good = {
-        "paving_stones",
-        "asphalt",
-        "concrete",
-        "paved",
-        "concrete:plates",
-        "tiles",
-        "sett",
-    }
-
-    poor = {
-        "dirt",
-        "earth",
-        "sand",
-        "ground",
-        "gravel",
-        "fine_gravel",
-        "unpaved",
-    }
-
-    if value in good:
-        return 1.00
-
-    if value in poor:
-        return 0.35
-
-    return 0.65
+    return score_surface_value(value)
 
 
 def encode_foot_access(value):
-    """
-    Foot-access suitability.
-
-    Unknown remains neutral.
-    """
-
-    if pd.isna(value):
-        return 0.50
-
-    value = str(value).strip().lower()
-
-    mapping = {
-        "yes": 1.00,
-        "designated": 1.00,
-        "permissive": 0.85,
-        "customers": 0.55,
-        "permit": 0.45,
-        "private": 0.25,
-    }
-
-    return mapping.get(
-        value,
-        0.50,
-    )
+    return score_foot_access_value(value)
 
 
 def encode_explicit_lit(value):
-    """
-    Explicit OSM lighting tag.
-
-    Unknown remains neutral.
-    """
-
-    if pd.isna(value):
-        return 0.50
-
-    value = str(value).strip().lower()
-
-    if value == "yes":
-        return 1.00
-
-    if value == "limited":
-        return 0.65
-
-    if value == "no":
-        return 0.20
-
-    return 0.50
+    return score_explicit_lit_value(value)
 
 
 def width_score(value):
-    """
-    Score known road/path widths.
+    return score_width_value(value)
 
-    Unknown remains neutral.
-    """
-
-    if pd.isna(value):
-        return 0.50
-
-    text = str(value).strip().lower()
-
-    numbers = re.findall(
-        r"\d+(?:\.\d+)?",
-        text,
-    )
-
-    if not numbers:
-        return 0.50
-
-    try:
-        width = float(numbers[0])
-
-    except ValueError:
-        return 0.50
-
-    if width >= 3:
-        return 1.00
-
-    if width >= 2:
-        return 0.85
-
-    if width >= 1:
-        return 0.65
-
-    return 0.35
-
-
-# =========================================================
-# Density
-# =========================================================
 
 def normalize_density(
     count_series,

@@ -1,4 +1,5 @@
 from pathlib import Path
+import math
 
 import joblib
 import pandas as pd
@@ -14,33 +15,31 @@ MODEL_FILE = (
 )
 
 
-FEATURES = [
-    "road_type_score",
-    "foot_access_score",
-    "surface_score",
-    "width_score",
-    "sidewalk_known",
-    "sidewalk_positive",
-    "explicit_lit_score",
-    "crossing_density",
-    "lamp_density",
-    "lit_feature_density",
-    "pedestrian_infrastructure_score",
-    "crossing_score",
-    "lighting_score",
-]
+from ml.feature_contract import (
+    FEATURES,
+    FEATURE_SEMANTICS,
+    validate_per_road_features,
+)
+
 
 
 MODEL = joblib.load(MODEL_FILE)
 
 
-def predict_safety(features: dict) -> dict:
+def predict_safety(
+    features: dict,
+    *,
+    feature_semantics: str = FEATURE_SEMANTICS,
+) -> dict:
+    """Predict infrastructure suitability from a complete normalized feature set."""
+    normalized = validate_per_road_features(
+        features,
+        feature_semantics=feature_semantics,
+    )
+    normalized_values = [normalized[feature] for feature in FEATURES]
 
     row = pd.DataFrame(
-        [[
-            features.get(feature, 0.5)
-            for feature in FEATURES
-        ]],
+        [normalized_values],
         columns=FEATURES,
     )
 
@@ -79,10 +78,16 @@ def predict_safety(features: dict) -> dict:
     )
 
     return {
+        # Kept for backward compatibility with the current frontend.
+        # This is a pseudo-label-derived infrastructure suitability index,
+        # not an observed safety score or accident probability.
         "safety_score": round(
             float(safety_score),
             2,
         ),
+        "score_label": "Infrastructure suitability index",
+        "score_semantics": "pseudo_label_infrastructure_suitability",
+        "ground_truth_validated": False,
 
         "safety_class": str(
             prediction

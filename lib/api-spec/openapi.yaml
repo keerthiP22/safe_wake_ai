@@ -14,6 +14,8 @@ tags:
     description: Health operations
   - name: routes
     description: Route operations
+  - name: search
+    description: Place search operations
 
 paths:
   /health:
@@ -30,12 +32,146 @@ paths:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
 
+  /search:
+    get:
+      operationId: searchPlaces
+      tags: [search]
+      summary: Search place names and addresses
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Place name or address query
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        "200":
+          description: Place search results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaceSearchResponse"
+        "502":
+          description: Geocoding provider failed
+
+  /reverse:
+    get:
+      operationId: reverseGeocode
+      tags: [search]
+      summary: Convert coordinates to a place description
+      parameters:
+        - name: latitude
+          in: query
+          required: true
+          schema:
+            type: number
+            minimum: -90
+            maximum: 90
+        - name: longitude
+          in: query
+          required: true
+          schema:
+            type: number
+            minimum: -180
+            maximum: 180
+      responses:
+        "200":
+          description: Reverse-geocoded place
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReverseGeocodeResponse"
+        "502":
+          description: Reverse geocoding provider failed
+
+  /nearby:
+    get:
+      operationId: nearbyPlaces
+      tags: [search]
+      summary: Search nearby named OpenStreetMap points of interest
+      description: |
+        Returns named nearby OSM points of interest sorted by straight-line
+        distance. Results can be filtered by OSM category and type by the caller.
+        Public Overpass providers may be unavailable or rate limited.
+      parameters:
+        - name: latitude
+          in: query
+          required: true
+          schema:
+            type: number
+            minimum: -90
+            maximum: 90
+        - name: longitude
+          in: query
+          required: true
+          schema:
+            type: number
+            minimum: -180
+            maximum: 180
+        - name: radius_m
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 250
+            maximum: 5000
+            default: 1500
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+      responses:
+        "200":
+          description: Nearby places found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NearbySearchResponse"
+        "422":
+          description: Invalid coordinates or search parameters
+        "502":
+          description: Nearby OSM provider failed
+        "504":
+          description: Nearby search timed out
+
   /routes:
     post:
       operationId: getRoutes
       tags: [routes]
-      summary: Receive a route request
-      description: Accepts start and destination coordinates for pedestrian routing
+      summary: Generate and assess walking route alternatives
+      description: Generates ORS online alternatives or local Yen/MPS offline candidates. Mapped infrastructure is scored using per-road training-semantics features and route-length aggregation when coverage is complete. The pseudo-label-derived index is not ground-truth safety or accident risk.
+      parameters:
+        - name: mode
+          in: query
+          required: false
+          description: Online ORS routing uses OpenRouteService. Offline mode requires a validated local GraphML walking graph and makes no network requests.
+          schema:
+            type: string
+            enum: [online, offline]
+            default: online
+        - name: algorithm
+          in: query
+          required: false
+          description: Requested local routing algorithm. Used only with offline mode.
+          schema:
+            type: string
+            enum: [yen, mps1999, both]
+            default: both
+        - name: k
+          in: query
+          required: false
+          description: Maximum candidate count per requested offline algorithm.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 6
+            default: 3
       requestBody:
         required: true
         content:
@@ -44,14 +180,565 @@ paths:
               $ref: "#/components/schemas/RouteRequest"
       responses:
         "200":
-          description: Route request received
+          description: Online ORS alternatives or local Yen/MPS algorithm candidates with explicit navigation eligibility
+          headers:
+            X-Request-ID:
+              description: Opaque request correlation identifier also returned in the response body.
+              schema:
+                type: string
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/RouteRequestResponse"
+                $ref: "#/components/schemas/RouteResponse"
+        "409":
+          description: Requested routing mode is unavailable because the local graph is missing or invalid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityUnavailableError"
+        "422":
+          description: Offline endpoint is outside local graph coverage or offline candidate is unavailable
+        "400":
+          description: Invalid offline route parameters
+        "502":
+          description: ORS or destination resolution provider failed
+
+  /routing/capabilities:
+    get:
+      operationId: getRoutingCapabilities
+      tags: [routes]
+      summary: Report actual online, offline and contextual capability readiness
+      responses:
+        "200":
+          description: Capability state and missing asset details
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
+  /context/routes/{route_id}/assessment:
+    post:
+      operationId: assessRouteContext
+      tags: [routes]
+      summary: Assess verified camera coverage and recent route-bound activity
+      description: The current repository configuration has no verified camera registry. The endpoint returns an explicit unavailable-evidence response; it does not infer camera coverage.
+      parameters:
+        - name: route_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                route_geometry:
+                  type: object
+                  additionalProperties: true
+              required: [route_geometry]
+      responses:
+        "200":
+          description: Route context assessment, including explicit evidence availability
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContextAssessmentResponse"
+
+  /context/routes/{route_id}/monitoring:
+    post:
+      operationId: startRouteMonitoring
+      tags: [routes]
+      summary: Start opt-in route-bound monitoring
+      description: Monitoring cannot start until a verified authorised camera registry and a live source adapter are configured.
+      parameters:
+        - name: route_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "409":
+          description: No authorised camera source is configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityUnavailableError"
+
+  /context/monitoring/{session_id}:
+    get:
+      operationId: getRouteMonitoringSession
+      tags: [routes]
+      summary: Read a route monitoring session
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "404":
+          description: Monitoring session not found
+
+  /context/monitoring/{session_id}/stop:
+    post:
+      operationId: stopRouteMonitoring
+      tags: [routes]
+      summary: Stop a route monitoring session
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "404":
+          description: Monitoring session not found
+
+  /context/demo/config:
+    get:
+      operationId: getContextDemoConfig
+      tags: [routes]
+      summary: Read local video demo readiness
+      responses:
+        "200":
+          description: Demo configuration and readiness
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContextDemoConfig"
+
+  /context/demo/monitoring:
+    post:
+      operationId: startContextDemoMonitoring
+      tags: [routes]
+      summary: Start allowlisted local video TEST/DEMO analysis
+      description: The current repository does not include a configured allowlisted clip or compatible model assets.
+      responses:
+        "409":
+          description: Local demo assets are not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapabilityUnavailableError"
+
+  /context/demo/monitoring/{session_id}:
+    get:
+      operationId: getContextDemoSession
+      tags: [routes]
+      summary: Read local video demo session
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "404":
+          description: Demo session not found
+
+  /context/demo/monitoring/{session_id}/stop:
+    post:
+      operationId: stopContextDemoSession
+      tags: [routes]
+      summary: Stop local video demo session
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "404":
+          description: Demo session not found
 
 components:
   schemas:
+    RouteOrigin:
+      type: object
+      properties:
+        requested_name:
+          type: [string, "null"]
+        requested:
+          $ref: "#/components/schemas/Coordinates"
+        resolved:
+          $ref: "#/components/schemas/Coordinates"
+        snap_distance_m:
+          type: number
+        adjusted:
+          type: boolean
+        warning:
+          type: [string, "null"]
+      required: [requested, resolved, snap_distance_m, adjusted]
+
+    ContextAssessmentResponse:
+      type: object
+      description: Contextual camera evidence. Empty/not_configured coverage is not evidence of safety or danger.
+      properties:
+        route_id:
+          type: string
+        status:
+          type: string
+        assessment_type:
+          type: string
+        camera_coverage:
+          type: object
+          additionalProperties: true
+        monitoring:
+          type: object
+          additionalProperties: true
+        activity_by_camera:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        warnings:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        evidence_freshness:
+          type: string
+        data_sufficiency:
+          type: string
+        route_context_confidence:
+          type: [number, "null"]
+        safety_score:
+          type: "null"
+      required: [route_id, status, camera_coverage, monitoring, activity_by_camera, evidence_freshness, data_sufficiency, safety_score]
+
+    ContextDemoConfig:
+      type: object
+      properties:
+        mode:
+          type: string
+          const: TEST/DEMO
+        demo_id:
+          type: string
+        label:
+          type: string
+        available:
+          type: boolean
+        status:
+          type: string
+        sample_id:
+          type: string
+        source_attribution:
+          type: string
+        license:
+          type: string
+        license_url:
+          type: string
+        source_page:
+          type: string
+        disclaimer:
+          type: string
+        route_id:
+          type: string
+        route_label:
+          type: string
+        interval_seconds:
+          type: number
+        frame_stride:
+          type: integer
+        unavailable_reason:
+          type: [string, "null"]
+      required: [mode, demo_id, label, available, status, unavailable_reason]
+
+    CapabilityUnavailableError:
+      type: object
+      properties:
+        detail:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            routing_mode:
+              type: string
+            requested_algorithm:
+              type: string
+            available_modes:
+              type: array
+              items:
+                type: string
+          additionalProperties: true
+      required: [detail]
+
+    PlaceSearchResult:
+      type: object
+      properties:
+        place_name:
+          type: string
+        latitude:
+          type: number
+        longitude:
+          type: number
+        type:
+          type: [string, "null"]
+        category:
+          type: [string, "null"]
+        city:
+          type: [string, "null"]
+        state:
+          type: [string, "null"]
+        country:
+          type: [string, "null"]
+        postcode:
+          type: [string, "null"]
+      required: [place_name, latitude, longitude]
+
+    PlaceSearchResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        query:
+          type: string
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlaceSearchResult"
+      required: [status, query, results]
+
+    ReverseGeocodeResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        result:
+          type: object
+          additionalProperties: true
+      required: [status, result]
+
+    RouteDestination:
+      type: object
+      properties:
+        requested:
+          $ref: "#/components/schemas/Coordinates"
+        resolved:
+          oneOf:
+            - $ref: "#/components/schemas/Coordinates"
+            - type: "null"
+        adjusted:
+          type: boolean
+        adjustment_reason:
+          type: [string, "null"]
+      required: [requested, adjusted]
+
+    RouteExplanation:
+      type: object
+      properties:
+        positive_reasons:
+          type: array
+          items:
+            type: string
+        caution_reasons:
+          type: array
+          items:
+            type: string
+      required: [positive_reasons, caution_reasons]
+
+    RouteRecommendation:
+      type: object
+      properties:
+        title:
+          type: string
+        route_id:
+          type: string
+        safety_score:
+          type: [number, "null"]
+          description: Backward-compatible field name; value is a pseudo-label-derived infrastructure suitability index, not observed safety probability.
+        score_label:
+          type: string
+        score_semantics:
+          type: string
+        ground_truth_validated:
+          type: boolean
+          const: false
+        route_score:
+          type: number
+        distance_m:
+          type: number
+        reason:
+          type: string
+        explanation:
+          $ref: "#/components/schemas/RouteExplanation"
+        ranking_method:
+          type: object
+          properties:
+            infrastructure_suitability_weight:
+              type: number
+            relative_distance_weight:
+              type: number
+      required: [title, route_id, score_semantics, ground_truth_validated, reason]
+
+    RouteAlternative:
+      type: object
+      properties:
+        route_id:
+          type: string
+        distance_m:
+          type: [number, "null"]
+        duration_s:
+          type: [number, "null"]
+        geometry:
+          type: object
+          additionalProperties: true
+        segments:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        osm_status:
+          type: string
+          enum: [ok, available, incomplete, insufficient_data, unavailable]
+        osm_data_source:
+          type: string
+          enum: [local_sqlite, openstreetmap_overpass, unavailable]
+        osm_context_coverage:
+          type: [object, "null"]
+          additionalProperties: true
+        local_context:
+          type: object
+          additionalProperties: true
+        algorithm:
+          type: string
+          enum: [yen, mps1999]
+        algorithm_rank:
+          type: integer
+          minimum: 1
+        algorithm_metrics:
+          type: object
+          additionalProperties: true
+        navigation_eligible:
+          type: boolean
+        rejection_reason:
+          type: [string, "null"]
+        infrastructure_suitability:
+          type: object
+          additionalProperties: true
+        osm_features:
+          type: [object, "null"]
+          additionalProperties: true
+        osm_error:
+          type: string
+        distance_efficiency:
+          type: number
+        route_score:
+          type: number
+        rank:
+          type: integer
+      required: [route_id, distance_m, duration_s, geometry, segments, osm_status]
+
+    RouteResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ok, no_navigable_route]
+        profile:
+          type: string
+        route_count:
+          type: integer
+        origin:
+          $ref: "#/components/schemas/RouteOrigin"
+        destination:
+          $ref: "#/components/schemas/RouteDestination"
+        destination_name:
+          type: [string, "null"]
+        request_id:
+          type: string
+          description: Opaque request correlation identifier matching the X-Request-ID response header.
+        routing_mode:
+          type: string
+          enum: [online, offline]
+        navigable_route_count:
+          type: integer
+          minimum: 0
+        algorithm_comparison:
+          type: object
+          additionalProperties: true
+        recommended_route_id:
+          type: [string, "null"]
+        recommendation:
+          oneOf:
+            - $ref: "#/components/schemas/RouteRecommendation"
+            - type: "null"
+        routes:
+          type: array
+          items:
+            $ref: "#/components/schemas/RouteAlternative"
+      required: [status, profile, route_count, destination, recommended_route_id, recommendation, routes, request_id]
+
+    NearbyPlace:
+      type: object
+      properties:
+        place_name:
+          type: string
+        latitude:
+          type: number
+        longitude:
+          type: number
+        distance_m:
+          type: number
+        distance_km:
+          type: number
+        category:
+          type: string
+        type:
+          type: string
+        tags:
+          type: object
+          additionalProperties: true
+        osm_type:
+          type: string
+        osm_id:
+          type: integer
+        source:
+          type: string
+      required:
+        - place_name
+        - latitude
+        - longitude
+        - distance_m
+        - distance_km
+        - category
+        - type
+        - osm_type
+        - osm_id
+        - source
+
+    NearbySearchResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ok]
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/NearbyPlace"
+        count:
+          type: integer
+        radius_m:
+          type: integer
+        center:
+          $ref: "#/components/schemas/Coordinates"
+        source:
+          type: string
+      required:
+        - status
+        - results
+        - count
+        - radius_m
+        - center
+        - source
+
     HealthStatus:
       type: object
       description: Availability status of the backend service
@@ -84,6 +771,12 @@ components:
           $ref: "#/components/schemas/Coordinates"
         destination:
           $ref: "#/components/schemas/Coordinates"
+        start_name:
+          type: [string, "null"]
+          maxLength: 200
+        destination_name:
+          type: [string, "null"]
+          maxLength: 200
       required:
         - start
         - destination

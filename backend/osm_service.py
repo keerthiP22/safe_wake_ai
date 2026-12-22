@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from typing import Any, Iterable
+import hashlib
+import json
+import time
 
 import httpx
 
@@ -9,6 +12,11 @@ OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 
 DEFAULT_BUFFER_METERS = 40.0
 MAX_ROUTE_POINTS = 25
+
+ROUTE_FEATURE_CACHE_TTL_SECONDS = 60.0
+ROUTE_FEATURE_CACHE_MAX_ENTRIES = 128
+_ROUTE_FEATURE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+OVERPASS_FALLBACK_URL = "https://overpass.kumi.systems/api/interpreter"
 
 
 class OSMError(Exception):
@@ -145,65 +153,88 @@ async def query_route_features(
     geometry: dict[str, Any],
     buffer_meters: float = DEFAULT_BUFFER_METERS,
 ) -> dict[str, Any]:
+    """Fetch route-adjacent OSM features with bounded providers and caching."""
+    if not isinstance(buffer_meters, (int, float)) or not (5 <= buffer_meters <= 200):
+        raise OSMError("Route feature buffer must be between 5 and 200 metres.")
+
+    cache_payload = json.dumps(
+        {"geometry": geometry, "buffer_meters": float(buffer_meters)},
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+    cache_key = hashlib.sha256(cache_payload.encode("utf-8")).hexdigest()
+    cached = _ROUTE_FEATURE_CACHE.get(cache_key)
+    now = time.monotonic()
+    if cached and now - cached[0] < ROUTE_FEATURE_CACHE_TTL_SECONDS:
+        return {
+            **cached[1],
+            "elements": [dict(element) for element in cached[1].get("elements", [])],
+            "cached": True,
+        }
 
     query = _build_overpass_query(
         geometry=geometry,
         buffer_meters=buffer_meters,
     )
+    query = query.replace("[timeout:60]", "[timeout:15]")
 
     headers = {
         "User-Agent": (
-            "SafeWalkAI/0.1 "
-            "(student pedestrian safety routing project)"
+            "SafeWalkAI/0.2 "
+            "(student pedestrian route recommendation project)"
         ),
+        "Accept": "application/json",
     }
+    last_error: Exception | None = None
 
-    try:
+    for endpoint in (OVERPASS_URL, OVERPASS_FALLBACK_URL):
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(18.0, connect=4.0),
+                limits=httpx.Limits(max_connections=4, max_keepalive_connections=2),
+            ) as client:
+                response = await client.post(
+                    endpoint,
+                    data={"data": query},
+                    headers=headers,
+                )
+                response.raise_for_status()
+                data = response.json()
 
-        async with httpx.AsyncClient(
-            timeout=75.0
-        ) as client:
+            if not isinstance(data, dict):
+                raise OSMError("Overpass returned an invalid route-feature response.")
 
-            response = await client.post(
-                OVERPASS_URL,
-                data={"data": query},
-                headers=headers,
+            elements = data.get("elements")
+            if not isinstance(elements, list):
+                raise OSMError(
+                    "Overpass returned an unexpected route-feature response structure."
+                )
+
+            result = {
+                "element_count": len(elements),
+                "elements": elements,
+                "source": endpoint,
+                "cached": False,
+            }
+            if len(_ROUTE_FEATURE_CACHE) >= ROUTE_FEATURE_CACHE_MAX_ENTRIES:
+                oldest_key = min(
+                    _ROUTE_FEATURE_CACHE,
+                    key=lambda key: _ROUTE_FEATURE_CACHE[key][0],
+                )
+                _ROUTE_FEATURE_CACHE.pop(oldest_key, None)
+            _ROUTE_FEATURE_CACHE[cache_key] = (
+                time.monotonic(),
+                result,
             )
+            return result
 
-    except httpx.RequestError as exc:
+        except (httpx.HTTPError, ValueError, OSMError) as exc:
+            last_error = exc
 
-        raise OSMError(
-            f"Could not connect to Overpass API: {exc}"
-        ) from exc
-
-    if response.status_code != 200:
-
-        raise OSMError(
-            f"Overpass returned HTTP {response.status_code}."
-        )
-
-    try:
-
-        data = response.json()
-
-    except ValueError as exc:
-
-        raise OSMError(
-            "Overpass returned invalid JSON."
-        ) from exc
-
-    elements = data.get("elements", [])
-
-    if not isinstance(elements, list):
-
-        raise OSMError(
-            "Overpass returned an unexpected response structure."
-        )
-
-    return {
-        "element_count": len(elements),
-        "elements": elements,
-    }
+    raise OSMError(
+        f"Could not retrieve route features from Overpass providers: {last_error}"
+    ) from last_error
 
 
 def _string_to_float(
@@ -311,6 +342,7 @@ def extract_route_features(
 
     road_ways = []
     pedestrian_ways = []
+    feature_ways = []
     crossing_nodes = []
     crossing_ways = []
 
@@ -320,15 +352,19 @@ def extract_route_features(
     road_widths: list[float] = []
 
     road_types: dict[str, int] = {}
+    road_type_values: dict[str, int] = {}
+    lit_value_distribution: dict[str, int] = {}
+    width_score_distribution: dict[str, int] = {}
 
     surface_types: dict[str, int] = {}
-
     foot_access_types: dict[str, int] = {}
 
     sidewalk_yes = 0
     sidewalk_separate = 0
     sidewalk_no = 0
     sidewalk_unknown = 0
+    sidewalk_known_count = 0
+    sidewalk_training_positive_count = 0
 
     # ---------------------------------------------------------
     # PROCESS OSM ELEMENTS
@@ -346,6 +382,19 @@ def extract_route_features(
 
         highway = tags.get("highway")
 
+        # A training row represents a named highway way. Keep every
+        # highway way (not crossings or lamp nodes), including values not
+        # explicitly mapped by the encoder so they receive its unknown score.
+        if (
+            element.get("type") == "way"
+            and isinstance(highway, str)
+            and highway
+            and highway not in {"crossing", "street_lamp"}
+        ):
+            if highway != "crossing":
+                feature_ways.append(element)
+                road_type_values[highway] = road_type_values.get(highway, 0) + 1
+
         # -----------------------------------------------------
         # STREET LAMPS
         # -----------------------------------------------------
@@ -359,40 +408,7 @@ def extract_route_features(
         # -----------------------------------------------------
 
         if "lit" in tags:
-
             lit_features.append(element)
-
-        # -----------------------------------------------------
-        # SURFACE
-        # -----------------------------------------------------
-
-        surface = tags.get("surface")
-
-        if surface:
-
-            surface_types[surface] = (
-                surface_types.get(
-                    surface,
-                    0,
-                )
-                + 1
-            )
-
-        # -----------------------------------------------------
-        # FOOT ACCESS
-        # -----------------------------------------------------
-
-        foot_access = tags.get("foot")
-
-        if foot_access:
-
-            foot_access_types[foot_access] = (
-                foot_access_types.get(
-                    foot_access,
-                    0,
-                )
-                + 1
-            )
 
         # -----------------------------------------------------
         # PEDESTRIAN WAYS
@@ -471,34 +487,63 @@ def extract_route_features(
 
                 road_widths.append(width)
 
-            # -------------------------------------------------
-            # SIDEWALK
-            # -------------------------------------------------
 
-            sidewalk = tags.get(
-                "sidewalk"
-            )
+    # Aggregate model inputs over the same universe of highway ways
+    # and count missing tags explicitly, matching the dataset's NaN encodings.
+    for way in feature_ways:
+        tags = way.get("tags") or {}
 
-            if sidewalk in {
-                "both",
-                "left",
-                "right",
-                "yes",
-            }:
+        surface = tags.get("surface")
+        surface_key = (
+            str(surface).strip().lower()
+            if surface is not None and str(surface).strip()
+            else "__missing__"
+        )
+        surface_types[surface_key] = surface_types.get(surface_key, 0) + 1
 
+        foot_access = tags.get("foot")
+        foot_key = (
+            str(foot_access).strip().lower()
+            if foot_access is not None and str(foot_access).strip()
+            else "__missing__"
+        )
+        foot_access_types[foot_key] = foot_access_types.get(foot_key, 0) + 1
+
+        lit_value = tags.get("lit")
+        lit_key = (
+            str(lit_value).strip().lower()
+            if lit_value is not None and str(lit_value).strip()
+            else "__missing__"
+        )
+        lit_value_distribution[lit_key] = lit_value_distribution.get(lit_key, 0) + 1
+
+        width_value = tags.get("width")
+        width_key = (
+            str(width_value).strip().lower()
+            if width_value is not None and str(width_value).strip()
+            else "__missing__"
+        )
+        width_score_distribution[width_key] = (
+            width_score_distribution.get(width_key, 0) + 1
+        )
+
+        sidewalk_value = tags.get("sidewalk")
+        if sidewalk_value is not None and str(sidewalk_value).strip():
+            sidewalk_known_count += 1
+            normalized_sidewalk = str(sidewalk_value).strip().lower()
+
+            if normalized_sidewalk in {"both", "left", "right", "yes", "raised"}:
                 sidewalk_yes += 1
-
-            elif sidewalk == "separate":
-
+            elif normalized_sidewalk == "separate":
                 sidewalk_separate += 1
-
-            elif sidewalk == "no":
-
+            elif normalized_sidewalk == "no":
                 sidewalk_no += 1
 
-            else:
-
-                sidewalk_unknown += 1
+            # Exactly matches the training target feature's positive set.
+            if normalized_sidewalk in {"both", "separate", "raised"}:
+                sidewalk_training_positive_count += 1
+        else:
+            sidewalk_unknown += 1
 
     # =========================================================
     # CROSSINGS
@@ -512,12 +557,6 @@ def extract_route_features(
     # =========================================================
     # SIDEWALK
     # =========================================================
-
-    sidewalk_known_count = (
-        sidewalk_yes
-        + sidewalk_separate
-        + sidewalk_no
-    )
 
     if sidewalk_known_count > 0:
 
@@ -592,6 +631,18 @@ def extract_route_features(
         "sidewalk_coverage":
             sidewalk_coverage,
 
+        "sidewalk_known_fraction":
+            sidewalk_known_count / len(feature_ways) if feature_ways else 0.0,
+
+        "sidewalk_positive_fraction":
+            sidewalk_training_positive_count / len(feature_ways) if feature_ways else 0.0,
+
+        "feature_way_count":
+            len(feature_ways),
+
+        "width_score_distribution":
+            width_score_distribution,
+
         "pedestrian_path_coverage":
             pedestrian_path_coverage,
 
@@ -600,6 +651,12 @@ def extract_route_features(
 
         "road_type_distribution":
             road_types,
+
+        "road_type_value_distribution":
+            road_type_values,
+
+        "lit_value_distribution":
+            lit_value_distribution,
 
         "intersection_count":
             intersection_count,
@@ -698,3 +755,157 @@ def _estimate_intersections(
         in node_usage.values()
         if usage_count >= 3
     )
+
+
+# Nearby place search ---------------------------------------------------------
+
+NEARBY_CACHE_TTL_SECONDS = 45.0
+NEARBY_CACHE_MAX_ENTRIES = 128
+_NEARBY_CACHE: dict[tuple[float, float, int, int], tuple[float, list[dict[str, Any]]]] = {}
+
+NEARBY_POI_TAG_KEYS = (
+    "amenity",
+    "shop",
+    "healthcare",
+    "tourism",
+    "railway",
+    "highway",
+    "public_transport",
+    "leisure",
+)
+
+
+def _haversine_distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    import math
+
+    radius = 6_371_000.0
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    d_phi = math.radians(lat2 - lat1)
+    d_lambda = math.radians(lon2 - lon1)
+    a = math.sin(d_phi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(d_lambda / 2) ** 2
+    return 2 * radius * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+async def search_nearby_places(
+    latitude: float,
+    longitude: float,
+    radius_m: int = 1500,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    """Return named nearby OSM POIs; callers can filter by OSM category/type."""
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        raise OSMError("Coordinates are outside valid latitude/longitude ranges.")
+    if not (250 <= radius_m <= 5000):
+        raise OSMError("Search radius must be between 250 and 5000 metres.")
+    if not (1 <= limit <= 200):
+        raise OSMError("Search limit must be between 1 and 200.")
+
+    cache_key = (round(latitude, 5), round(longitude, 5), radius_m, limit)
+    cached = _NEARBY_CACHE.get(cache_key)
+    now = time.monotonic()
+    if cached and now - cached[0] < NEARBY_CACHE_TTL_SECONDS:
+        return [dict(item) for item in cached[1]]
+
+    selectors = [
+        f'nwr["name"]["{key}"](around:{radius_m},{latitude:.6f},{longitude:.6f});'
+        for key in NEARBY_POI_TAG_KEYS
+    ]
+    query = (
+        "[out:json][timeout:12];\\n(\\n"
+        + "\\n".join(selectors)
+        + "\\n);\\nout center tags;"
+    )
+    headers = {
+        "User-Agent": "SafeWalkAI/0.2 (student pedestrian routing project)",
+        "Accept": "application/json",
+    }
+    endpoints = (
+        OVERPASS_URL,
+        "https://overpass.kumi.systems/api/interpreter",
+    )
+    last_error: Exception | None = None
+
+    for endpoint in endpoints:
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(8.0, connect=3.0),
+                limits=httpx.Limits(max_connections=4, max_keepalive_connections=2),
+            ) as client:
+                response = await client.post(
+                    endpoint,
+                    data={"data": query},
+                    headers=headers,
+                )
+                response.raise_for_status()
+                payload = response.json()
+
+            if not isinstance(payload, dict):
+                raise OSMError("Overpass returned an invalid nearby-search response.")
+            elements = payload.get("elements")
+            if not isinstance(elements, list):
+                raise OSMError("Overpass returned an invalid nearby-search response.")
+
+            results: list[dict[str, Any]] = []
+            seen: set[tuple[str, int]] = set()
+            for element in elements:
+                if not isinstance(element, dict):
+                    continue
+                element_type = element.get("type")
+                element_id = element.get("id")
+                if not isinstance(element_type, str) or not isinstance(element_id, int):
+                    continue
+                identity = (element_type, element_id)
+                if identity in seen:
+                    continue
+                seen.add(identity)
+
+                tags = element.get("tags") or {}
+                if not isinstance(tags, dict):
+                    continue
+                center = element.get("center") or {}
+                try:
+                    place_lat = float(element.get("lat", center.get("lat")))
+                    place_lon = float(element.get("lon", center.get("lon")))
+                except (TypeError, ValueError):
+                    continue
+
+                name = tags.get("name") or tags.get("name:en") or tags.get("brand")
+                if not name:
+                    continue
+
+                category = next(
+                    (key for key in NEARBY_POI_TAG_KEYS if tags.get(key) is not None),
+                    None,
+                )
+                if category is None:
+                    continue
+
+                distance_m = _haversine_distance_m(
+                    latitude, longitude, place_lat, place_lon
+                )
+                results.append({
+                    "place_name": str(name),
+                    "latitude": place_lat,
+                    "longitude": place_lon,
+                    "distance_m": round(distance_m, 1),
+                    "distance_km": round(distance_m / 1000, 3),
+                    "category": category,
+                    "type": str(tags[category]),
+                    "tags": tags,
+                    "osm_type": element_type,
+                    "osm_id": element_id,
+                    "source": "OpenStreetMap",
+                })
+
+            results.sort(key=lambda item: item["distance_m"])
+            limited = results[:limit]
+            if len(_NEARBY_CACHE) >= NEARBY_CACHE_MAX_ENTRIES:
+                oldest_key = min(_NEARBY_CACHE, key=lambda key: _NEARBY_CACHE[key][0])
+                _NEARBY_CACHE.pop(oldest_key, None)
+            _NEARBY_CACHE[cache_key] = (time.monotonic(), limited)
+            return [dict(item) for item in limited]
+
+        except (httpx.HTTPError, ValueError, OSMError) as exc:
+            last_error = exc
+
+    raise OSMError(f"Nearby places provider is unavailable: {last_error}") from last_error
