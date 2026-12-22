@@ -27,6 +27,44 @@ class OfflineGraphBuilderTests(unittest.TestCase):
         from backend.build_offline_graph import DEFAULT_OUTPUT
         self.assertEqual(DEFAULT_OUTPUT.name, "bengaluru_walk_candidate.graphml")
 
+    def test_extract_date_is_read_only_from_xml_header_metadata(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from backend.build_offline_graph import inspect_osm_xml_metadata
+
+        with TemporaryDirectory() as temp:
+            xml = Path(temp) / "extract.osm"
+            xml.write_text(
+                '<?xml version="1.0"?>'
+                '<osm version="0.6" generator="osmium">'
+                '<bounds minlat="12.7" minlon="77.3" maxlat="13.4" maxlon="77.9"/>'
+                '<meta osm_base="2026-12-01T00:00:00Z"/>'
+                '<node id="1" lat="12.9" lon="77.5"/>'
+                '</osm>',
+                encoding="utf-8",
+            )
+            metadata = inspect_osm_xml_metadata(xml)
+            self.assertEqual(metadata["generator"], "osmium")
+            self.assertEqual(metadata["osm_snapshot_date"], "2026-12-01")
+            self.assertEqual(metadata["osm_snapshot_timestamp"], "2026-12-01T00:00:00Z")
+
+    def test_extract_date_is_not_guessed_from_file_when_xml_has_no_snapshot_metadata(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from backend.build_offline_graph import inspect_osm_xml_metadata
+
+        with TemporaryDirectory() as temp:
+            xml = Path(temp) / "bengaluru_region_261201.osm"
+            xml.write_text(
+                '<osm version="0.6" generator="osmium">'
+                '<bounds minlat="12.7" minlon="77.3" maxlat="13.4" maxlon="77.9"/>'
+                '<node id="1" lat="12.9" lon="77.5"/>'
+                '</osm>',
+                encoding="utf-8",
+            )
+            metadata = inspect_osm_xml_metadata(xml)
+            self.assertIsNone(metadata["osm_snapshot_date"])
+
     def test_parse_required_point_and_reject_invalid_coordinates(self):
         self.assertEqual(parse_required_point("12.97, 77.6"), (12.97, 77.6))
         with self.assertRaises(Exception):
