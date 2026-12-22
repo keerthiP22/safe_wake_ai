@@ -761,7 +761,7 @@ def _estimate_intersections(
 
 NEARBY_CACHE_TTL_SECONDS = 45.0
 NEARBY_CACHE_MAX_ENTRIES = 128
-_NEARBY_CACHE: dict[tuple[float, float, int, int], tuple[float, list[dict[str, Any]]]] = {}
+_NEARBY_CACHE: dict[tuple[float, float, int, int, str | None], tuple[float, list[dict[str, Any]]]] = {}
 
 NEARBY_POI_TAG_KEYS = (
     "amenity",
@@ -773,6 +773,48 @@ NEARBY_POI_TAG_KEYS = (
     "public_transport",
     "leisure",
 )
+
+# Category-specific selectors for pedestrian assistance. Filtering is applied
+# again after parsing provider responses so irrelevant features can never
+# consume the result limit, even if an Overpass instance returns extra data.
+NEARBY_ASSISTANCE_TAGS: dict[str, tuple[tuple[str, str], ...]] = {
+    "police": (
+        ("amenity", "police"),
+    ),
+    "hospital": (
+        ("amenity", "hospital"),
+        ("amenity", "clinic"),
+        ("amenity", "doctors"),
+        ("healthcare", "hospital"),
+        ("healthcare", "clinic"),
+        ("healthcare", "doctor"),
+        ("healthcare", "health_centre"),
+    ),
+    "pharmacy": (
+        ("amenity", "pharmacy"),
+        ("healthcare", "pharmacy"),
+    ),
+    "transport": (
+        ("amenity", "bus_station"),
+        ("highway", "bus_stop"),
+        ("public_transport", "station"),
+        ("public_transport", "platform"),
+        ("public_transport", "stop_position"),
+        ("railway", "station"),
+        ("railway", "halt"),
+        ("railway", "tram_stop"),
+        ("railway", "platform"),
+        ("railway", "subway_entrance"),
+    ),
+}
+
+
+def _classify_assistance_category(tags: dict[str, Any]) -> str | None:
+    """Return the supported assistance category for an OSM tag set."""
+    for category, selectors in NEARBY_ASSISTANCE_TAGS.items():
+        if any(tags.get(key) == value for key, value in selectors):
+            return category
+    return None
 
 
 def _haversine_distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -791,25 +833,47 @@ async def search_nearby_places(
     longitude: float,
     radius_m: int = 1500,
     limit: int = 100,
+    category: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Return named nearby OSM POIs; callers can filter by OSM category/type."""
+    """Return named nearby OSM places, optionally filtered to an assistance category.
+
+    Supported assistance categories are police, hospital, pharmacy and transport.
+    Category filtering occurs before sorting and applying the result limit.
+    """
     if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
         raise OSMError("Coordinates are outside valid latitude/longitude ranges.")
     if not (250 <= radius_m <= 5000):
         raise OSMError("Search radius must be between 250 and 5000 metres.")
     if not (1 <= limit <= 200):
         raise OSMError("Search limit must be between 1 and 200.")
+    normalized_category = category.strip().lower() if isinstance(category, str) else None
+    if category is not None and normalized_category not in NEARBY_ASSISTANCE_TAGS:
+        supported = ", ".join(NEARBY_ASSISTANCE_TAGS)
+        raise OSMError(f"Unsupported assistance category. Choose one of: {supported}.")
 
-    cache_key = (round(latitude, 5), round(longitude, 5), radius_m, limit)
+    cache_key = (
+        round(latitude, 5),
+        round(longitude, 5),
+        radius_m,
+        limit,
+        normalized_category,
+    )
     cached = _NEARBY_CACHE.get(cache_key)
     now = time.monotonic()
     if cached and now - cached[0] < NEARBY_CACHE_TTL_SECONDS:
         return [dict(item) for item in cached[1]]
 
-    selectors = [
-        f'nwr["name"]["{key}"](around:{radius_m},{latitude:.6f},{longitude:.6f});'
-        for key in NEARBY_POI_TAG_KEYS
-    ]
+    if normalized_category:
+        category_selectors = NEARBY_ASSISTANCE_TAGS[normalized_category]
+        selectors = [
+            f'nwr["name"]["{key}"="{value}"](around:{radius_m},{latitude:.6f},{longitude:.6f});'
+            for key, value in category_selectors
+        ]
+    else:
+        selectors = [
+            f'nwr["name"]["{key}"](around:{radius_m},{latitude:.6f},{longitude:.6f});'
+            for key in NEARBY_POI_TAG_KEYS
+        ]
     query = (
         "[out:json][timeout:12];\\n(\\n"
         + "\\n".join(selectors)
@@ -880,6 +944,10 @@ async def search_nearby_places(
                 if category is None:
                     continue
 
+                assistance_category = _classify_assistance_category(tags)
+                if normalized_category and assistance_category != normalized_category:
+                    continue
+
                 distance_m = _haversine_distance_m(
                     latitude, longitude, place_lat, place_lon
                 )
@@ -891,6 +959,7 @@ async def search_nearby_places(
                     "distance_km": round(distance_m / 1000, 3),
                     "category": category,
                     "type": str(tags[category]),
+                    "assistance_category": assistance_category,
                     "tags": tags,
                     "osm_type": element_type,
                     "osm_id": element_id,
