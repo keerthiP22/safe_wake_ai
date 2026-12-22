@@ -231,6 +231,29 @@ class NearbySearchTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(result), 1)
                 self.assertEqual(result[0]["assistance_category"], category)
 
+    async def test_assistance_search_includes_english_only_named_places(self):
+        payload = {
+            "elements": [{
+                "type": "node",
+                "id": 250,
+                "lat": 12.971,
+                "lon": 77.601,
+                "tags": {"name:en": "Central Police Station", "amenity": "police"},
+            }]
+        }
+        calls = []
+        fake_client = _FakeClient([_FakeResponse(payload)], calls)
+
+        with patch("backend.osm_service.httpx.AsyncClient", return_value=fake_client):
+            results = await osm_service.search_nearby_places(
+                12.97, 77.6, category="police"
+            )
+
+        self.assertEqual(results[0]["place_name"], "Central Police Station")
+        query = calls[0][1]["data"]["data"]
+        self.assertIn('["amenity"="police"]', query)
+        self.assertNotIn('["name"]', query)
+
     async def test_invalid_assistance_category_is_rejected_before_network_call(self):
         with patch("backend.osm_service.httpx.AsyncClient") as client:
             with self.assertRaisesRegex(osm_service.OSMError, "Unsupported assistance category"):
