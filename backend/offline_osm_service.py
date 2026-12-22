@@ -122,6 +122,7 @@ def _load_graph_provenance(
     return {
         **embedded,
         **payload,
+        "source_url": source_url,
         "integrity_status": integrity_status,
         "provenance_sidecar": str(sidecar),
     }
