@@ -12,7 +12,7 @@ ENV_FILE = BASE_DIR / ".env"
 load_dotenv(dotenv_path=ENV_FILE)
 
 ORS_DIRECTIONS_URL = (
-    "https://api.openrouteservice.org/v2/directions/foot-walking/geojson"
+    "https://api.heigit.org/openrouteservice/v2/directions/foot-walking/geojson"
 )
 
 NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
