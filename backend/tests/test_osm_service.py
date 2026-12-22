@@ -161,6 +161,122 @@ class NearbySearchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(calls), 1)
 
 
+    async def test_assistance_category_filter_happens_before_result_limit(self):
+        payload = {
+            "elements": [
+                {
+                    "type": "node",
+                    "id": 101,
+                    "lat": 12.97001,
+                    "lon": 77.60001,
+                    "tags": {"name": "Nearby Cafe", "amenity": "cafe"},
+                },
+                {
+                    "type": "node",
+                    "id": 102,
+                    "lat": 12.97100,
+                    "lon": 77.60100,
+                    "tags": {"name": "Central Hospital", "amenity": "hospital"},
+                },
+                {
+                    "type": "node",
+                    "id": 103,
+                    "lat": 12.97002,
+                    "lon": 77.60002,
+                    "tags": {"name": "Roadside Shop", "shop": "convenience"},
+                },
+            ]
+        }
+        calls = []
+        fake_client = _FakeClient([_FakeResponse(payload)], calls)
+
+        with patch("backend.osm_service.httpx.AsyncClient", return_value=fake_client):
+            results = await osm_service.search_nearby_places(
+                12.97, 77.6, radius_m=1500, limit=1, category="hospital"
+            )
+
+        self.assertEqual([item["place_name"] for item in results], ["Central Hospital"])
+        self.assertEqual(results[0]["assistance_category"], "hospital")
+        query = calls[0][1]["data"]["data"]
+        self.assertIn('["amenity"="hospital"]', query)
+        self.assertNotIn('["amenity"="cafe"]', query)
+
+    async def test_assistance_categories_match_supported_osm_tag_variants(self):
+        cases = [
+            ("police", {"amenity": "police"}, "Police Station"),
+            ("hospital", {"healthcare": "clinic"}, "Community Clinic"),
+            ("hospital", {"amenity": "doctors"}, "Medical Practice"),
+            ("pharmacy", {"healthcare": "pharmacy"}, "Health Pharmacy"),
+            ("transport", {"public_transport": "platform"}, "Bus Platform"),
+            ("transport", {"highway": "bus_stop"}, "Named Bus Stop"),
+            ("transport", {"railway": "tram_stop"}, "Tram Stop"),
+        ]
+        for index, (category, tag, name) in enumerate(cases, start=201):
+            with self.subTest(category=category, tag=tag):
+                osm_service._NEARBY_CACHE.clear()
+                payload = {
+                    "elements": [{
+                        "type": "node",
+                        "id": index,
+                        "lat": 12.971,
+                        "lon": 77.601,
+                        "tags": {"name": name, **tag},
+                    }]
+                }
+                fake_client = _FakeClient([_FakeResponse(payload)], [])
+                with patch("backend.osm_service.httpx.AsyncClient", return_value=fake_client):
+                    result = await osm_service.search_nearby_places(
+                        12.97, 77.6, category=category
+                    )
+                self.assertEqual(len(result), 1)
+                self.assertEqual(result[0]["assistance_category"], category)
+
+    async def test_invalid_assistance_category_is_rejected_before_network_call(self):
+        with patch("backend.osm_service.httpx.AsyncClient") as client:
+            with self.assertRaisesRegex(osm_service.OSMError, "Unsupported assistance category"):
+                await osm_service.search_nearby_places(
+                    12.97, 77.6, category="restaurants"
+                )
+            client.assert_not_called()
+
+    async def test_assistance_category_is_part_of_cache_key(self):
+        hospital_payload = {
+            "elements": [{
+                "type": "node",
+                "id": 301,
+                "lat": 12.971,
+                "lon": 77.601,
+                "tags": {"name": "Central Hospital", "amenity": "hospital"},
+            }]
+        }
+        pharmacy_payload = {
+            "elements": [{
+                "type": "node",
+                "id": 302,
+                "lat": 12.971,
+                "lon": 77.601,
+                "tags": {"name": "Central Pharmacy", "amenity": "pharmacy"},
+            }]
+        }
+        calls = []
+        fake_client = _FakeClient(
+            [_FakeResponse(hospital_payload), _FakeResponse(pharmacy_payload)],
+            calls,
+        )
+
+        with patch("backend.osm_service.httpx.AsyncClient", return_value=fake_client):
+            hospitals = await osm_service.search_nearby_places(
+                12.97, 77.6, category="hospital"
+            )
+            pharmacies = await osm_service.search_nearby_places(
+                12.97, 77.6, category="pharmacy"
+            )
+
+        self.assertEqual(hospitals[0]["place_name"], "Central Hospital")
+        self.assertEqual(pharmacies[0]["place_name"], "Central Pharmacy")
+        self.assertEqual(len(calls), 2)
+
+
 class RouteFeatureExtractionTests(unittest.TestCase):
     def test_extracts_sidewalk_crossing_and_road_type_counts(self):
         data = {
