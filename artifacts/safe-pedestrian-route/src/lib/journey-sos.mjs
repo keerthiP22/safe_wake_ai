@@ -12,7 +12,7 @@ function isValidCoordinatePair(latitude, longitude) {
 }
 
 function cleanLabel(value) {
-  return String(value ?? "").replace(/[\\r\\n]+/g, " ").trim().slice(0, 120);
+  return String(value ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 120);
 }
 
 export function createJourneySOSSharePayload(
@@ -90,7 +90,7 @@ export function createJourneySOSSharePayload(
         ? "GPS accuracy is not sufficient to treat this as a precise position."
         : "Recent GPS fix with reported accuracy within 30 metres.",
     mapUrl,
-    message: messageLines.join("\\n"),
+    message: messageLines.join("\n"),
     ageMs,
     accuracyM,
   };
