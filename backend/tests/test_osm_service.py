@@ -453,6 +453,61 @@ class NearbyEndpointTests(unittest.TestCase):
         self.assertEqual(body["center"]["latitude"], 12.97)
         self.assertEqual(body["source"], "openstreetmap_overpass")
 
+    def test_nearby_endpoint_passes_assistance_category_to_service(self):
+        from unittest.mock import AsyncMock
+        from fastapi.testclient import TestClient
+        from backend import main as backend_main
+
+        places = [{
+            "place_name": "Central Hospital",
+            "latitude": 12.971,
+            "longitude": 77.601,
+            "distance_m": 125.0,
+            "distance_km": 0.125,
+            "category": "amenity",
+            "type": "hospital",
+            "assistance_category": "hospital",
+            "tags": {"amenity": "hospital", "name": "Central Hospital"},
+            "osm_type": "node",
+            "osm_id": 42,
+            "source": "OpenStreetMap",
+        }]
+        service = AsyncMock(return_value=places)
+        with patch("backend.main.search_nearby_places", new=service):
+            with TestClient(backend_main.app) as client:
+                response = client.get(
+                    "/api/nearby",
+                    params={
+                        "latitude": 12.97,
+                        "longitude": 77.6,
+                        "category": "hospital",
+                    },
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["results"][0]["assistance_category"], "hospital")
+        self.assertEqual(service.await_args.kwargs["category"], "hospital")
+
+    def test_nearby_endpoint_rejects_unknown_assistance_category(self):
+        from unittest.mock import AsyncMock
+        from fastapi.testclient import TestClient
+        from backend import main as backend_main
+
+        service = AsyncMock(return_value=[])
+        with patch("backend.main.search_nearby_places", new=service):
+            with TestClient(backend_main.app) as client:
+                response = client.get(
+                    "/api/nearby",
+                    params={
+                        "latitude": 12.97,
+                        "longitude": 77.6,
+                        "category": "restaurant",
+                    },
+                )
+
+        self.assertEqual(response.status_code, 422)
+        service.assert_not_awaited()
+
     def test_nearby_endpoint_validates_radius(self):
         from fastapi.testclient import TestClient
         from backend import main as backend_main
