@@ -10,6 +10,7 @@ export type JourneyRoute = {
   rank?: number;
   distance_m?: number;
   duration_s?: number;
+  destination?: { latitude: number; longitude: number; place_name?: string };
   geometry: { type: "LineString"; coordinates: [number, number][] };
 };
 
@@ -32,7 +33,7 @@ export function isPlausibleGpsUpdate(previous: JourneyFix | null, next: JourneyF
 export function projectLocationOntoRoute(geometry: JourneyRoute["geometry"], fix: JourneyFix, previousProgressM?: number): {accepted: boolean; progressM: number; routeLengthM: number; fraction: number; distanceFromRouteM: number | null};
 export function calculateJourneyProgress(route: JourneyRoute, progressM: number): {routeLengthM: number; fraction: number; percentComplete: number; distanceTravelledM: number; remainingDistanceM: number; remainingDurationS: number | null; estimateBasis: string};
 export function createIdleJourney(): JourneyState;
-export function transitionJourney(current: JourneyState, action: "start", route: JourneyRoute, now?: number): JourneyState;
+export function transitionJourney(current: JourneyState, action: "start" | "reroute", route: JourneyRoute, now?: number): JourneyState;
 export function transitionJourney(current: JourneyState, action: "pause" | "resume" | "end", route?: null, now?: number): JourneyState;
 export function transitionJourney(current: JourneyState, action: "gps_error", error: {message?: string}, now?: number): JourneyState;
 export function watchGeolocation(geolocation: Pick<Geolocation, "watchPosition" | "clearWatch">, onPosition: PositionCallback, onError: PositionErrorCallback, options?: PositionOptions): () => void;
