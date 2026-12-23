@@ -55,6 +55,36 @@ test("journey starts, pauses, resumes and ends through explicit transitions", ()
   assert.equal(state.latestFix, null);
 });
 
+test("active duration excludes explicit pauses and is frozen at journey end", () => {
+  let state = transitionJourney(createIdleJourney(), "start", route, 1_000);
+  state = transitionJourney(state, "pause", null, 5_000);
+  assert.equal(state.activeDurationMs, 4_000);
+  state = transitionJourney(state, "resume", null, 20_000);
+  state = transitionJourney(state, "end", null, 26_000);
+  assert.equal(state.activeDurationMs, 10_000);
+  assert.equal(state.activeSince, null);
+});
+
+test("rerouting records GPS-projected distance from the route being replaced", () => {
+  let state = transitionJourney(createIdleJourney(), "start", route, 1_000);
+  state = {
+    ...state,
+    progressM: 400,
+    lastKnownFix: { latitude: 0, longitude: 0.004, accuracy: 5, timestamp: 2_000 },
+  };
+  const replacement = {
+    ...route,
+    route_id: "route-b",
+    geometry: { type: "LineString", coordinates: [[0, 0], [0.006, 0]] },
+  };
+  const rerouted = transitionJourney(state, "reroute", replacement, 3_000);
+  assert.deepEqual(rerouted.completedSegments, [
+    { routeId: "route-a", distanceTravelledM: 400 },
+  ]);
+  assert.equal(rerouted.progressM, 0);
+  assert.deepEqual(rerouted.lastKnownFix, state.lastKnownFix);
+});
+
 test("invalid route geometry cannot start a journey", () => {
   assert.throws(
     () => transitionJourney(createIdleJourney(), "start", {
@@ -125,6 +155,10 @@ test("journey snapshot excludes GPS fixes and restores paused", () => {
   assert.equal(restored.route.route_id, "route-a");
   assert.equal(restored.progressM, 100);
   assert.equal(restored.latestFix, null);
+  assert.equal(restored.lastKnownFix, null);
+  assert.equal(restored.activeDurationMs, 2_000);
+  assert.equal(restored.activeSince, null);
+  assert.deepEqual(restored.completedSegments, []);
 });
 
 test("expired and corrupted snapshots are removed", () => {
