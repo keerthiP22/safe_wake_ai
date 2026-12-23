@@ -1825,10 +1825,11 @@ export default function Home() {
 
       if (routeRequestControllerRef.current === controller) {
         const routeCandidates = (data.routes ?? []) as Route[];
+        const navigableRoutes = routeCandidates.filter(isNavigableRoute);
         const replacementRoute = replaceActiveJourney
-          ? routeCandidates.find((route) =>
-              route.route_id === data.recommended_route_id && isNavigableRoute(route))
-            ?? routeCandidates.find(isNavigableRoute)
+          ? navigableRoutes.find((route) => route.route_id === data.recommended_route_id)
+            ?? navigableRoutes[0]
+            ?? null
           : null;
 
         setResponse(data);
