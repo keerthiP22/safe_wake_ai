@@ -60,6 +60,9 @@ jobs:
       - name: Test completed journey summaries
         run: node --test artifacts/safe-pedestrian-route/src/lib/journey-summary.test.mjs
 
+      - name: Test integrated Objective 4 journey lifecycle
+        run: node --test artifacts/safe-pedestrian-route/src/lib/journey-integration.test.mjs
+
       - name: Build SafeWalk frontend
         env:
           PORT: "4173"
