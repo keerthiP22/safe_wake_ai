@@ -132,7 +132,28 @@ export function calculateJourneyProgress(route, progressM) {
 }
 
 export function createIdleJourney() {
-  return { status: "idle", route: null, startedAt: null, progressM: 0, latestFix: null, error: null };
+  return {
+    status: "idle",
+    route: null,
+    startedAt: null,
+    progressM: 0,
+    latestFix: null,
+    lastKnownFix: null,
+    activeDurationMs: 0,
+    activeSince: null,
+    completedSegments: [],
+    error: null,
+  };
+}
+
+function getActiveDurationMs(state, now) {
+  const accumulated = Number.isFinite(state.activeDurationMs) && state.activeDurationMs >= 0
+    ? state.activeDurationMs
+    : 0;
+  const activeElapsed = state.status === "active" && Number.isFinite(state.activeSince)
+    ? Math.max(0, now - state.activeSince)
+    : 0;
+  return accumulated + activeElapsed;
 }
 
 export function transitionJourney(current, action, routeOrError = null, now = Date.now()) {
@@ -142,6 +163,16 @@ export function transitionJourney(current, action, routeOrError = null, now = Da
     if (!routeOrError?.route_id || !validCoordinates(routeOrError.geometry)) throw new Error("A route with valid LineString geometry is required to start a journey.");
     return {
       status: "active",
+      completedSegments: [
+        ...(Array.isArray(state.completedSegments) ? state.completedSegments : []),
+        {
+          routeId: state.route.route_id,
+          distanceTravelledM: Math.min(
+            routeGeometryLengthMeters(state.route.geometry),
+            Math.max(0, Number(state.progressM) || 0),
+          ),
+        },
+      ],
       route: {
         route_id: String(routeOrError.route_id),
         rank: routeOrError.rank,
@@ -161,6 +192,10 @@ export function transitionJourney(current, action, routeOrError = null, now = Da
       startedAt: now,
       progressM: 0,
       latestFix: null,
+      lastKnownFix: null,
+      activeDurationMs: 0,
+      activeSince: now,
+      completedSegments: [],
       error: null,
     };
   }
@@ -184,18 +219,39 @@ export function transitionJourney(current, action, routeOrError = null, now = Da
   }
   if (action === "pause") {
     if (state.status !== "active") throw new Error("Only an active journey can be paused.");
-    return { ...state, status: "paused", latestFix: null, error: null };
+    return {
+      ...state,
+      status: "paused",
+      latestFix: null,
+      activeDurationMs: getActiveDurationMs(state, now),
+      activeSince: null,
+      error: null,
+    };
   }
   if (action === "resume") {
     if (state.status !== "paused") throw new Error("Only a paused journey can be resumed.");
-    return { ...state, status: "active", latestFix: null, error: null };
+    return { ...state, status: "active", latestFix: null, activeSince: now, error: null };
   }
   if (action === "end") {
     if (!["active", "paused"].includes(state.status)) throw new Error("There is no active journey to end.");
-    return { ...state, status: "ended", latestFix: null, error: null };
+    return {
+      ...state,
+      status: "ended",
+      latestFix: null,
+      activeDurationMs: getActiveDurationMs(state, now),
+      activeSince: null,
+      error: null,
+    };
   }
   if (action === "gps_error") {
-    return { ...state, status: "paused", latestFix: null, error: String(routeOrError?.message ?? "GPS tracking was interrupted.") };
+    return {
+      ...state,
+      status: "paused",
+      latestFix: null,
+      activeDurationMs: getActiveDurationMs(state, now),
+      activeSince: null,
+      error: String(routeOrError?.message ?? "GPS tracking was interrupted."),
+    };
   }
   throw new Error(`Unsupported journey action: ${action}`);
 }
@@ -231,6 +287,16 @@ export function saveJourneySnapshot(journey, storage, now = Date.now()) {
     route: journey.route,
     startedAt: journey.startedAt,
     progressM: Math.max(0, Number(journey.progressM) || 0),
+    activeDurationMs: getActiveDurationMs(journey, now),
+    completedSegments: (Array.isArray(journey.completedSegments) ? journey.completedSegments : [])
+      .filter((segment) => typeof segment?.routeId === "string"
+        && segment.routeId.length > 0
+        && Number.isFinite(segment.distanceTravelledM)
+        && segment.distanceTravelledM >= 0)
+      .map((segment) => ({
+        routeId: segment.routeId,
+        distanceTravelledM: segment.distanceTravelledM,
+      })),
   };
   try {
     target.setItem(SNAPSHOT_KEY, JSON.stringify(snapshot));
@@ -250,13 +316,30 @@ export function restoreJourneySnapshot(storage, now = Date.now(), maxAgeMs = 12 
     const valid = parsed?.version === 1 && ["active", "paused"].includes(parsed.status) && parsed.route?.route_id && validCoordinates(parsed.route.geometry)
       && Number.isFinite(parsed.startedAt) && parsed.startedAt > 0 && Number.isFinite(parsed.savedAt)
       && Number.isFinite(parsed.progressM) && parsed.progressM >= 0 && parsed.progressM <= routeGeometryLengthMeters(parsed.route.geometry) + 100
+      && (parsed.activeDurationMs === undefined || (Number.isFinite(parsed.activeDurationMs) && parsed.activeDurationMs >= 0))
+      && (parsed.completedSegments === undefined || (Array.isArray(parsed.completedSegments)
+        && parsed.completedSegments.every((segment) => typeof segment?.routeId === "string"
+          && segment.routeId.length > 0
+          && Number.isFinite(segment.distanceTravelledM)
+          && segment.distanceTravelledM >= 0)))
       && now >= parsed.savedAt && now - parsed.savedAt <= maxAgeMs;
     if (!valid) {
       target.removeItem(SNAPSHOT_KEY);
       return null;
     }
     // GPS position is deliberately not persisted. Restored sessions require explicit resume.
-    return { status: "paused", route: parsed.route, startedAt: parsed.startedAt, progressM: parsed.progressM, latestFix: null, error: null };
+    return {
+      status: "paused",
+      route: parsed.route,
+      startedAt: parsed.startedAt,
+      progressM: parsed.progressM,
+      latestFix: null,
+      lastKnownFix: null,
+      activeDurationMs: parsed.activeDurationMs ?? 0,
+      activeSince: null,
+      completedSegments: parsed.completedSegments ?? [],
+      error: null,
+    };
   } catch {
     try { target.removeItem(SNAPSHOT_KEY); } catch {}
     return null;
