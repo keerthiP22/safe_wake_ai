@@ -165,3 +165,39 @@ test("geolocation watcher is cleaned up exactly once", () => {
   assert.equal(typeof success, "function");
   assert.equal(typeof error, "function");
 });
+
+
+test("active journey can reroute while preserving its original destination", () => {
+  const destination = { latitude: 0, longitude: 0.009, place_name: "Original destination" };
+  let state = transitionJourney(createIdleJourney(), "start", { ...route, destination }, 10_000);
+  state = {
+    ...state,
+    progressM: 450,
+    latestFix: { latitude: 0.0002, longitude: 0.0045, accuracy: 5, timestamp: 20_000 },
+  };
+  const replacement = {
+    ...route,
+    route_id: "route-b",
+    distance_m: 900,
+    geometry: { type: "LineString", coordinates: [[0.0045, 0.0002], [0.009, 0]] },
+  };
+  const rerouted = transitionJourney(state, "reroute", replacement, 30_000);
+  assert.equal(rerouted.status, "active");
+  assert.equal(rerouted.route.route_id, "route-b");
+  assert.deepEqual(rerouted.route.destination, destination);
+  assert.equal(rerouted.progressM, 0);
+  assert.deepEqual(rerouted.latestFix, state.latestFix);
+  assert.equal(rerouted.startedAt, 10_000);
+});
+
+test("reroute is rejected when there is no active journey or valid geometry", () => {
+  assert.throws(
+    () => transitionJourney(createIdleJourney(), "reroute", route),
+    /Only an active journey/,
+  );
+  const active = transitionJourney(createIdleJourney(), "start", route);
+  assert.throws(
+    () => transitionJourney(active, "reroute", { route_id: "bad", geometry: { type: "Point", coordinates: [0, 0] } }),
+    /replacement route with valid LineString geometry/,
+  );
+});
