@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { Link } from "wouter";
+import NearbyAssistancePanel from "@/components/nearby-assistance-panel";
 import {
   fetchWithDeadline,
   getFreshCachedSearch,
@@ -1143,6 +1144,16 @@ export default function Home() {
     : null;
   const journeyIsRunning = journey.status === "active" || journey.status === "paused";
   const journeyRouteForMap = journeyIsRunning && journey.route ? journey.route as Route : null;
+  const journeyAssistanceCenter =
+    journey.status === "active" &&
+    journey.latestFix &&
+    ["tracking", "progress_not_updated"].includes(journeyGpsStatus) &&
+    Date.now() - journey.latestFix.timestamp <= 30_000
+      ? {
+          latitude: journey.latestFix.latitude,
+          longitude: journey.latestFix.longitude,
+        }
+      : null;
 
   const startJourney = () => {
     if (!selectedRoute?.geometry) {
@@ -1703,25 +1714,28 @@ export default function Home() {
     }
   }
 
-  async function findSafeRoute() {
+  async function findSafeRoute(destinationOverride?: SearchResult, startOverride?: Coordinates) {
     if (routeRequestControllerRef.current && !routeRequestControllerRef.current.signal.aborted) return;
     setError("");
 
-    if (!selectedStart) {
+    const routeStart = startOverride ?? selectedStart;
+    const routeDestination = destinationOverride ?? destination;
+
+    if (!routeStart) {
       setError(
         "Choose a starting location, or allow location access, to find a walking route.",
       );
       return;
     }
 
-    if (!destination) {
+    if (!routeDestination) {
       setError("Choose a destination from the search results.");
       return;
     }
 
     const samePoint =
-      Math.abs(selectedStart.latitude - destination.latitude) < 0.0005 &&
-      Math.abs(selectedStart.longitude - destination.longitude) < 0.0005;
+      Math.abs(routeStart.latitude - routeDestination.latitude) < 0.0005 &&
+      Math.abs(routeStart.longitude - routeDestination.longitude) < 0.0005;
 
     if (samePoint) {
       setError(
@@ -1746,13 +1760,13 @@ export default function Home() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          start: selectedStart,
-          start_name: startMode === "manual" ? manualStart?.place_name ?? null : null,
+          start: routeStart,
+          start_name: startOverride ? null : startMode === "manual" ? manualStart?.place_name ?? null : null,
           destination: {
-            latitude: destination.latitude,
-            longitude: destination.longitude,
+            latitude: routeDestination.latitude,
+            longitude: routeDestination.longitude,
           },
-          destination_name: destination.place_name,
+          destination_name: routeDestination.place_name,
         }),
       }, 55_000);
 
@@ -1860,6 +1874,34 @@ export default function Home() {
           <button type="button" onClick={endJourney} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800"><Square className="h-4 w-4" />End journey</button>
         </>}
       </div>
+      {journey.status === "active" && (
+        <div className="mt-4">
+          <NearbyAssistancePanel
+            center={journeyAssistanceCenter}
+            onSelectPlace={(place) => {
+              if (!journeyAssistanceCenter) {
+                setError("A fresh, accurate GPS fix is required before routing to an assistance location.");
+                return;
+              }
+
+              const assistanceDestination: SearchResult = {
+                place_name: place.place_name,
+                latitude: place.latitude,
+                longitude: place.longitude,
+                type: place.type,
+                category: "assistance",
+              };
+              setDestination(assistanceDestination);
+              setDestinationQuery(place.place_name);
+              setSearchResults([]);
+              setSearchError("");
+              setShowResults(false);
+              setActiveIndex(-1);
+              void findSafeRoute(assistanceDestination, journeyAssistanceCenter);
+            }}
+          />
+        </div>
+      )}
       <p className="mt-3 text-[11px] leading-4 text-slate-600">Foreground browser tracking only. The estimate scales the route’s original distance and duration; it does not use measured walking speed. Tracking may stop when the browser is closed or the device is locked. GPS stays in page memory and is not sent to the backend.</p>
     </section>
   );
