@@ -14,12 +14,21 @@ export type JourneyRoute = {
   geometry: { type: "LineString"; coordinates: [number, number][] };
 };
 
+export type JourneyCompletedSegment = {
+  routeId: string;
+  distanceTravelledM: number;
+};
+
 export type JourneyState = {
   status: "idle" | "active" | "paused" | "ended";
   route: JourneyRoute | null;
   startedAt: number | null;
   progressM: number;
   latestFix: JourneyFix | null;
+  lastKnownFix: JourneyFix | null;
+  activeDurationMs: number;
+  activeSince: number | null;
+  completedSegments: JourneyCompletedSegment[];
   error: string | null;
 };
 
