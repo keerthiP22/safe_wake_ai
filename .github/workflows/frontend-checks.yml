@@ -57,6 +57,9 @@ jobs:
       - name: Test SOS location sharing payloads
         run: node --test artifacts/safe-pedestrian-route/src/lib/journey-sos.test.mjs
 
+      - name: Test completed journey summaries
+        run: node --test artifacts/safe-pedestrian-route/src/lib/journey-summary.test.mjs
+
       - name: Build SafeWalk frontend
         env:
           PORT: "4173"
