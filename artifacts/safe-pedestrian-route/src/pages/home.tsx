@@ -26,6 +26,8 @@ import { Link } from "wouter";
 import NearbyAssistancePanel from "@/components/nearby-assistance-panel";
 import JourneyCheckInPanel from "@/components/journey-check-in-panel";
 import JourneySOSPanel from "@/components/journey-sos-panel";
+import JourneySummaryPanel from "@/components/journey-summary-panel";
+import { createJourneySummary, type JourneySummary } from "@/lib/journey-summary.mjs";
 import {
   fetchWithDeadline,
   getFreshCachedSearch,
@@ -916,6 +918,7 @@ export default function Home() {
   // render can never overwrite a journey saved before a page refresh.
   const [initialJourney] = useState<JourneyState | null>(() => restoreJourneySnapshot());
   const [journey, setJourney] = useState<JourneyState>(() => initialJourney ?? createIdleJourney());
+  const [completedJourneySummary, setCompletedJourneySummary] = useState<JourneySummary | null>(null);
   const [journeyRestored, setJourneyRestored] = useState(Boolean(initialJourney));
   const [journeyGpsStatus, setJourneyGpsStatus] = useState<"idle" | "acquiring" | "tracking" | "low_accuracy" | "progress_not_updated" | "stale" | "invalid" | "jump_ignored" | "unavailable" | "permission_denied" | "stopped">("idle");
   const journeyRef = useRef<JourneyState>(journey);
@@ -1176,6 +1179,7 @@ export default function Home() {
       return;
     }
     try {
+      setCompletedJourneySummary(null);
       const journeyDestination = response?.destination.resolved ?? {
         latitude: destination?.latitude ?? selectedRoute.geometry.coordinates[selectedRoute.geometry.coordinates.length - 1][1],
         longitude: destination?.longitude ?? selectedRoute.geometry.coordinates[selectedRoute.geometry.coordinates.length - 1][0],
@@ -1222,7 +1226,10 @@ export default function Home() {
     routeDeviationRef.current = createRouteDeviationState();
     setRouteDeviation(routeDeviationRef.current);
     try {
-      setJourney((current) => transitionJourney(current, "end"));
+      const endedAt = Date.now();
+      const currentJourney = journeyRef.current;
+      setCompletedJourneySummary(createJourneySummary(currentJourney, endedAt, journeyGpsStatus));
+      setJourney((current) => transitionJourney(current, "end", null, endedAt));
       setJourneyGpsStatus("stopped");
     } catch (transitionError) { setJourney((current) => ({ ...current, error: (transitionError as Error).message })); }
   };
@@ -1275,6 +1282,7 @@ export default function Home() {
             return {
               ...state,
               latestFix: fix,
+              lastKnownFix: fix,
               progressM: hasProgressAccuracy(fix) && projection.accepted
                 ? Math.max(state.progressM, projection.progressM)
                 : state.progressM,
@@ -2030,6 +2038,12 @@ export default function Home() {
             }}
           />
         </div>
+      )}
+      {completedJourneySummary && (
+        <JourneySummaryPanel
+          summary={completedJourneySummary}
+          onDismiss={() => setCompletedJourneySummary(null)}
+        />
       )}
       <p className="mt-3 text-[11px] leading-4 text-slate-600">Foreground browser tracking only. The estimate scales the route’s original distance and duration; it does not use measured walking speed. Tracking may stop when the browser is closed or the device is locked. GPS stays in page memory and is not sent to the backend.</p>
     </section>
