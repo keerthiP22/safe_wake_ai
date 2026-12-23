@@ -59,6 +59,10 @@ import {
   watchGeolocation,
   type JourneyState,
 } from "@/lib/journey.mjs";
+import {
+  createRouteDeviationState,
+  updateRouteDeviation,
+} from "@/lib/route-deviation.mjs";
 
 /* -------------------------------------------------------------------------- */
 /* Types (mirror the backend API contract)                                    */
@@ -909,6 +913,9 @@ export default function Home() {
   const [journeyGpsStatus, setJourneyGpsStatus] = useState<"idle" | "acquiring" | "tracking" | "low_accuracy" | "progress_not_updated" | "stale" | "invalid" | "jump_ignored" | "unavailable" | "permission_denied" | "stopped">("idle");
   const journeyRef = useRef<JourneyState>(journey);
   journeyRef.current = journey;
+  const [routeDeviation, setRouteDeviation] = useState(createRouteDeviationState);
+  const routeDeviationRef = useRef(routeDeviation);
+  routeDeviationRef.current = routeDeviation;
   const journeyWatchStopRef = useRef<(() => void) | null>(null);
   const journeyWatchGenerationRef = useRef(0);
 
@@ -1161,7 +1168,20 @@ export default function Home() {
       return;
     }
     try {
-      setJourney(transitionJourney(journeyRef.current, "start", { ...selectedRoute, geometry: selectedRoute.geometry }));
+      const journeyDestination = response?.destination.resolved ?? {
+        latitude: destination?.latitude ?? selectedRoute.geometry.coordinates[selectedRoute.geometry.coordinates.length - 1][1],
+        longitude: destination?.longitude ?? selectedRoute.geometry.coordinates[selectedRoute.geometry.coordinates.length - 1][0],
+      };
+      setJourney(transitionJourney(journeyRef.current, "start", {
+        ...selectedRoute,
+        geometry: selectedRoute.geometry,
+        destination: {
+          ...journeyDestination,
+          ...(destination?.place_name ? { place_name: destination.place_name } : {}),
+        },
+      }));
+      routeDeviationRef.current = createRouteDeviationState();
+      setRouteDeviation(routeDeviationRef.current);
       setJourneyGpsStatus("acquiring");
     } catch (startError) {
       setJourney((current) => ({ ...current, error: (startError as Error).message }));
@@ -1171,12 +1191,16 @@ export default function Home() {
     journeyWatchGenerationRef.current += 1;
     journeyWatchStopRef.current?.();
     journeyWatchStopRef.current = null;
+    routeDeviationRef.current = createRouteDeviationState();
+    setRouteDeviation(routeDeviationRef.current);
     try { setJourney((current) => transitionJourney(current, "pause")); }
     catch (transitionError) { setJourney((current) => ({ ...current, error: (transitionError as Error).message })); }
   };
   const resumeJourney = () => {
     try {
       setJourney((current) => transitionJourney(current, "resume"));
+      routeDeviationRef.current = createRouteDeviationState();
+      setRouteDeviation(routeDeviationRef.current);
       setJourneyRestored(false);
       setJourneyGpsStatus("acquiring");
     } catch (transitionError) { setJourney((current) => ({ ...current, error: (transitionError as Error).message })); }
@@ -1187,6 +1211,8 @@ export default function Home() {
     journeyWatchGenerationRef.current += 1;
     clearJourneySnapshot();
     setJourneyRestored(false);
+    routeDeviationRef.current = createRouteDeviationState();
+    setRouteDeviation(routeDeviationRef.current);
     try {
       setJourney((current) => transitionJourney(current, "end"));
       setJourneyGpsStatus("stopped");
@@ -1227,6 +1253,11 @@ export default function Home() {
             return;
           }
           const projection = projectLocationOntoRoute(current.route.geometry, fix, current.progressM);
+          const deviationUpdate = updateRouteDeviation(routeDeviationRef.current, current.route.geometry, fix);
+          if (!deviationUpdate.ignored) {
+            routeDeviationRef.current = deviationUpdate.state;
+            setRouteDeviation(deviationUpdate.state);
+          }
           setUserLocation({ latitude: fix.latitude, longitude: fix.longitude, accuracy: fix.accuracy, timestamp: fix.timestamp });
           setJourneyGpsStatus(validation.status === "low_accuracy"
             ? "low_accuracy"
@@ -1714,7 +1745,11 @@ export default function Home() {
     }
   }
 
-  async function findSafeRoute(destinationOverride?: SearchResult, startOverride?: Coordinates) {
+  async function findSafeRoute(
+    destinationOverride?: SearchResult,
+    startOverride?: Coordinates,
+    replaceActiveJourney = false,
+  ) {
     if (routeRequestControllerRef.current && !routeRequestControllerRef.current.signal.aborted) return;
     setError("");
 
@@ -1784,12 +1819,39 @@ export default function Home() {
       }
 
       if (routeRequestControllerRef.current === controller) {
+        const replacementRoute = replaceActiveJourney
+          ? (data.routes ?? []).find((route: Route) =>
+              route.route_id === data.recommended_route_id
+              && route.navigation_eligible !== false
+              && route.geometry?.coordinates?.length >= 2)
+            ?? (data.routes ?? []).find((route: Route) =>
+              route.navigation_eligible !== false
+              && route.geometry?.coordinates?.length >= 2)
+          : null;
+
         setResponse(data);
-        setSelectedRouteId(data.recommended_route_id ?? data.routes?.[0]?.route_id ?? null);
+        setSelectedRouteId(
+          replacementRoute?.route_id
+          ?? data.recommended_route_id
+          ?? data.routes?.[0]?.route_id
+          ?? null,
+        );
         for (const pending of routeContextControllersRef.current.values()) pending.abort();
         routeContextControllersRef.current.clear();
         setRouteContextsById({});
         setRouteMonitoring(null);
+
+        if (replaceActiveJourney) {
+          if (!replacementRoute) {
+            setError("The routing service did not return a navigation-eligible alternative route. Your current journey route remains unchanged.");
+          } else {
+            setJourney((current) => current.status === "active"
+              ? transitionJourney(current, "reroute", replacementRoute)
+              : current);
+            routeDeviationRef.current = createRouteDeviationState();
+            setRouteDeviation(routeDeviationRef.current);
+          }
+        }
       }
     } catch (requestError) {
       if (routeRequestControllerRef.current !== controller) return;
@@ -1819,6 +1881,35 @@ export default function Home() {
 
   function cancelRouteRequest() {
     routeRequestControllerRef.current?.abort();
+  }
+
+  function recalculateJourneyRoute() {
+    const current = journeyRef.current;
+    const fix = current.latestFix;
+    if (current.status !== "active" || !current.route || !fix
+      || Date.now() - fix.timestamp > 30_000
+      || fix.accuracy > 30) {
+      setError("A fresh GPS fix with accuracy of 30 m or better is required to recalculate this journey.");
+      return;
+    }
+
+    const storedDestination = current.route.destination;
+    const lastCoordinate = current.route.geometry.coordinates[current.route.geometry.coordinates.length - 1];
+    const target: SearchResult = {
+      place_name: storedDestination?.place_name ?? "Original journey destination",
+      latitude: storedDestination?.latitude ?? lastCoordinate[1],
+      longitude: storedDestination?.longitude ?? lastCoordinate[0],
+      type: "journey_destination",
+      category: "destination",
+    };
+
+    setDestination(target);
+    setDestinationQuery(target.place_name);
+    setSearchResults([]);
+    setSearchError("");
+    setShowResults(false);
+    setActiveIndex(-1);
+    void findSafeRoute(target, fix, true);
   }
 
   const journeyPanel = (
@@ -1856,6 +1947,25 @@ export default function Home() {
             </div>
           </div>
           <p className="text-xs text-slate-600">Distance travelled along route: {formatDistance(journeyProgress.distanceTravelledM)}</p>
+        </div>
+      )}
+      {journey.status === "active" && routeDeviation.status === "suspected" && (
+        <div role="status" aria-live="polite" className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          GPS places you about {routeDeviation.distanceFromRouteM === null ? "—" : Math.round(routeDeviation.distanceFromRouteM)} m from the route. Checking another accurate location reading before flagging a deviation.
+        </div>
+      )}
+      {journey.status === "active" && routeDeviation.status === "deviated" && (
+        <div role="alert" className="mt-4 rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-950">
+          <p className="font-bold">You may have left the selected route.</p>
+          <p className="mt-1">Latest GPS position is about {routeDeviation.distanceFromRouteM === null ? "—" : Math.round(routeDeviation.distanceFromRouteM)} m from the route. This is a GPS-based estimate, not proof of your exact position.</p>
+          <button
+            type="button"
+            onClick={recalculateJourneyRoute}
+            disabled={loading || !journey.latestFix || Date.now() - journey.latestFix.timestamp > 30_000 || journey.latestFix.accuracy > 30}
+            className="mt-3 rounded-lg bg-red-800 px-3 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {loading ? "Recalculating…" : "Recalculate from my location"}
+          </button>
         </div>
       )}
       <div className="mt-4 rounded-xl bg-white p-3 text-sm">
