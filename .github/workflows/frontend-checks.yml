@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - main
+      - chatgpt/objective4-assistance-backend
   pull_request:
     branches:
       - main
+      - chatgpt/objective4-assistance-backend
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -42,6 +44,9 @@ jobs:
 
       - name: Test search cache and request lifecycle helpers
         run: node --test artifacts/safe-pedestrian-route/src/lib/search-runtime.test.mjs
+
+      - name: Test nearby assistance API helpers
+        run: node --test artifacts/safe-pedestrian-route/src/lib/nearby-assistance.test.mjs
 
       - name: Build SafeWalk frontend
         env:
