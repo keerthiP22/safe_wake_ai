@@ -1,4 +1,4 @@
-export const ASSISTANCE_CATEGORIES = ["police", "hospital", "pharmacy", "transport"] as const;
+export const ASSISTANCE_CATEGORIES = ["police", "hospital", "pharmacy", "transport"];
 
 export function isAssistanceCategory(value) {
   return typeof value === "string" && ASSISTANCE_CATEGORIES.includes(value.trim().toLowerCase());
