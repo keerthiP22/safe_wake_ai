@@ -147,11 +147,38 @@ export function transitionJourney(current, action, routeOrError = null, now = Da
         rank: routeOrError.rank,
         distance_m: routeOrError.distance_m,
         duration_s: routeOrError.duration_s,
+        ...(routeOrError.destination
+          && Number.isFinite(Number(routeOrError.destination.latitude))
+          && Number.isFinite(Number(routeOrError.destination.longitude))
+          ? { destination: {
+              latitude: Number(routeOrError.destination.latitude),
+              longitude: Number(routeOrError.destination.longitude),
+              ...(typeof routeOrError.destination.place_name === "string" ? { place_name: routeOrError.destination.place_name } : {}),
+            } }
+          : {}),
         geometry: { type: "LineString", coordinates: routeOrError.geometry.coordinates.map((pair) => [Number(pair[0]), Number(pair[1])]) },
       },
       startedAt: now,
       progressM: 0,
       latestFix: null,
+      error: null,
+    };
+  }
+  if (action === "reroute") {
+    if (state.status !== "active") throw new Error("Only an active journey can be rerouted.");
+    if (!routeOrError?.route_id || !validCoordinates(routeOrError.geometry)) throw new Error("A replacement route with valid LineString geometry is required.");
+    const destination = state.route?.destination ?? routeOrError.destination ?? null;
+    return {
+      ...state,
+      route: {
+        route_id: String(routeOrError.route_id),
+        rank: routeOrError.rank,
+        distance_m: routeOrError.distance_m,
+        duration_s: routeOrError.duration_s,
+        ...(destination ? { destination } : {}),
+        geometry: { type: "LineString", coordinates: routeOrError.geometry.coordinates.map((pair) => [Number(pair[0]), Number(pair[1])]) },
+      },
+      progressM: 0,
       error: null,
     };
   }
