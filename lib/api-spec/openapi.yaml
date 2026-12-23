@@ -93,7 +93,8 @@ paths:
       summary: Search nearby named OpenStreetMap points of interest
       description: |
         Returns named nearby OSM points of interest sorted by straight-line
-        distance. Results can be filtered by OSM category and type by the caller.
+        distance. Optional assistance categories are police, hospital, pharmacy
+        and transport. Category filtering is applied before the result limit.
         Public Overpass providers may be unavailable or rate limited.
       parameters:
         - name: latitude
@@ -126,6 +127,13 @@ paths:
             minimum: 1
             maximum: 200
             default: 100
+        - name: category
+          in: query
+          required: false
+          description: Optional pedestrian-assistance category filter.
+          schema:
+            type: string
+            enum: [police, hospital, pharmacy, transport]
       responses:
         "200":
           description: Nearby places found
