@@ -25,6 +25,7 @@ import {
 import { Link } from "wouter";
 import NearbyAssistancePanel from "@/components/nearby-assistance-panel";
 import JourneyCheckInPanel from "@/components/journey-check-in-panel";
+import JourneySOSPanel from "@/components/journey-sos-panel";
 import {
   fetchWithDeadline,
   getFreshCachedSearch,
@@ -1990,10 +1991,17 @@ export default function Home() {
         </>}
       </div>
       {journeyIsRunning && (
-        <JourneyCheckInPanel
-          active={journey.status === "active"}
-          onFindHelp={() => nearbyAssistanceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
-        />
+        <>
+          <JourneySOSPanel
+            active={journey.status === "active"}
+            fix={journey.latestFix}
+            destination={journey.route?.destination}
+          />
+          <JourneyCheckInPanel
+            active={journey.status === "active"}
+            onFindHelp={() => nearbyAssistanceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+          />
+        </>
       )}
       {journey.status === "active" && (
         <div ref={nearbyAssistanceRef} className="mt-4 scroll-mt-6">
