@@ -4,9 +4,12 @@ on:
   push:
     branches:
       - main
+      - safewalk-completion
+      - chatgpt/objective4-assistance-backend
   pull_request:
     branches:
       - main
+      - safewalk-completion
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
