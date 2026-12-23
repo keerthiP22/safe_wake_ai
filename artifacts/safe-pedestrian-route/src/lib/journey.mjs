@@ -163,16 +163,6 @@ export function transitionJourney(current, action, routeOrError = null, now = Da
     if (!routeOrError?.route_id || !validCoordinates(routeOrError.geometry)) throw new Error("A route with valid LineString geometry is required to start a journey.");
     return {
       status: "active",
-      completedSegments: [
-        ...(Array.isArray(state.completedSegments) ? state.completedSegments : []),
-        {
-          routeId: state.route.route_id,
-          distanceTravelledM: Math.min(
-            routeGeometryLengthMeters(state.route.geometry),
-            Math.max(0, Number(state.progressM) || 0),
-          ),
-        },
-      ],
       route: {
         route_id: String(routeOrError.route_id),
         rank: routeOrError.rank,
@@ -205,6 +195,16 @@ export function transitionJourney(current, action, routeOrError = null, now = Da
     const destination = state.route?.destination ?? routeOrError.destination ?? null;
     return {
       ...state,
+      completedSegments: [
+        ...(Array.isArray(state.completedSegments) ? state.completedSegments : []),
+        {
+          routeId: state.route.route_id,
+          distanceTravelledM: Math.min(
+            routeGeometryLengthMeters(state.route.geometry),
+            Math.max(0, Number(state.progressM) || 0),
+          ),
+        },
+      ],
       route: {
         route_id: String(routeOrError.route_id),
         rank: routeOrError.rank,
