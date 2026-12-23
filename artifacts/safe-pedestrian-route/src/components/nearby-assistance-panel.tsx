@@ -100,8 +100,11 @@ export function NearbyAssistancePanel({
   }, []);
 
   const mapPoints = useMemo<[number, number][]>(
-    () => places.map((place) => [place.latitude, place.longitude]),
-    [places],
+    () => [
+      ...(searchedCenter ? [[searchedCenter.latitude, searchedCenter.longitude] as [number, number]] : []),
+      ...places.map((place) => [place.latitude, place.longitude] as [number, number]),
+    ],
+    [places, searchedCenter],
   );
 
   const searchNearby = async () => {
@@ -324,6 +327,20 @@ export function NearbyAssistancePanel({
                   url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                 />
                 <FitAssistanceMap points={mapPoints} />
+                <CircleMarker
+                  center={[searchedCenter.latitude, searchedCenter.longitude]}
+                  radius={9}
+                  pathOptions={{
+                    color: "#1d4ed8",
+                    fillColor: "#3b82f6",
+                    fillOpacity: 1,
+                    weight: 3,
+                  }}
+                >
+                  <Popup>
+                    <p className="font-semibold">Searched GPS location</p>
+                  </Popup>
+                </CircleMarker>
                 {places.map((place) => {
                   const id = placeIdentity(place);
                   return (
