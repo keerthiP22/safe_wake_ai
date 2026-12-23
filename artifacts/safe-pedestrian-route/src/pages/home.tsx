@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { Link } from "wouter";
 import NearbyAssistancePanel from "@/components/nearby-assistance-panel";
+import JourneyCheckInPanel from "@/components/journey-check-in-panel";
 import {
   fetchWithDeadline,
   getFreshCachedSearch,
@@ -923,6 +924,7 @@ export default function Home() {
   routeDeviationRef.current = routeDeviation;
   const journeyWatchStopRef = useRef<(() => void) | null>(null);
   const journeyWatchGenerationRef = useRef(0);
+  const nearbyAssistanceRef = useRef<HTMLDivElement | null>(null);
 
   /* ---- Starting location (FROM) ---- */
   const [startMode, setStartMode] = useState<StartMode>("live");
@@ -1987,8 +1989,14 @@ export default function Home() {
           <button type="button" onClick={endJourney} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800"><Square className="h-4 w-4" />End journey</button>
         </>}
       </div>
+      {journeyIsRunning && (
+        <JourneyCheckInPanel
+          active={journey.status === "active"}
+          onFindHelp={() => nearbyAssistanceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+        />
+      )}
       {journey.status === "active" && (
-        <div className="mt-4">
+        <div ref={nearbyAssistanceRef} className="mt-4 scroll-mt-6">
           <NearbyAssistancePanel
             center={journeyAssistanceCenter}
             onSelectPlace={(place) => {
