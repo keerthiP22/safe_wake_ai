@@ -291,8 +291,13 @@ async def nearby_places_endpoint(
     longitude: float = Query(ge=-180, le=180),
     radius_m: int = Query(default=1500, ge=250, le=5000),
     limit: int = Query(default=100, ge=1, le=200),
+    category: str | None = Query(
+        default=None,
+        pattern="^(police|hospital|pharmacy|transport)$",
+        description="Optional assistance category filter.",
+    ),
 ) -> dict[str, Any]:
-    """Search named OSM points of interest around the supplied coordinates."""
+    """Search nearby OSM places, optionally filtered for pedestrian assistance."""
     try:
         places = await asyncio.wait_for(
             search_nearby_places(
@@ -300,6 +305,7 @@ async def nearby_places_endpoint(
                 longitude=longitude,
                 radius_m=radius_m,
                 limit=limit,
+                category=category,
             ),
             timeout=18.0,
         )
