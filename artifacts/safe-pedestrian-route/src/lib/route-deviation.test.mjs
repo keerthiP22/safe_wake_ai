@@ -79,7 +79,7 @@ test("a single noisy reading between thresholds does not advance the deviation c
   assert.equal(state.status, "suspected");
   assert.equal(state.consecutiveOffRouteReadings, 1);
 
-  state = updateRouteDeviation(state, geometry, fix(77.594, 12.97045, 2_000)).state;
+  state = updateRouteDeviation(state, geometry, fix(77.594, 12.97038, 2_000)).state;
   assert.equal(state.status, "suspected");
   assert.equal(state.consecutiveOffRouteReadings, 1);
 });
