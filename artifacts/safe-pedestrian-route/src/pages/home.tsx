@@ -127,6 +127,11 @@ type Route = {
   } | null;
 };
 
+function isNavigableRoute(route: Route): route is Route & { geometry: NonNullable<Route["geometry"]> } {
+  return route.navigation_eligible !== false
+    && Boolean(route.geometry && route.geometry.coordinates.length >= 2);
+}
+
 type RouteContextAssessment = {
   route_id: string;
   status: string;
@@ -1819,14 +1824,11 @@ export default function Home() {
       }
 
       if (routeRequestControllerRef.current === controller) {
+        const routeCandidates = (data.routes ?? []) as Route[];
         const replacementRoute = replaceActiveJourney
-          ? (data.routes ?? []).find((route: Route) =>
-              route.route_id === data.recommended_route_id
-              && route.navigation_eligible !== false
-              && route.geometry?.coordinates?.length >= 2)
-            ?? (data.routes ?? []).find((route: Route) =>
-              route.navigation_eligible !== false
-              && route.geometry?.coordinates?.length >= 2)
+          ? routeCandidates.find((route) =>
+              route.route_id === data.recommended_route_id && isNavigableRoute(route))
+            ?? routeCandidates.find(isNavigableRoute)
           : null;
 
         setResponse(data);
