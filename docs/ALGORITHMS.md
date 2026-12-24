@@ -16,6 +16,16 @@ The MPS 1999 implementation ranks unconstrained walks. Its search space is not t
 
 SafeWalk keeps raw MPS candidates in the response for algorithm review. It does not silently remove repeated nodes and then claim that the modified result is the original MPS ranking. Instead, each result reports repeated-node count, loopless status and navigation eligibility. Repeated-node candidates remain visible but are disabled for navigation.
 
+## Reviewer-facing Yen vs MPS comparison
+
+The primary Objective 3 demonstration runs both algorithms against the exact same loaded directed pedestrian MultiDiGraph. Both receive the same snapped origin node, snapped destination node, K value and positive `length` edge-cost attribute (metres). No algorithm receives a different graph, endpoint pair or cost function.
+
+Each algorithm is executed three times on that shared input. The comparison reports the median execution time and the observed minimum/maximum. This reduces the influence of a single noisy timing sample, but it is still a small in-process benchmark, not a statistically conclusive performance study. The algorithm outputs are deterministic for a fixed graph and request; the final repeated run's candidates are retained for display.
+
+The frontend presents Yen candidates in blue and MPS 1999 candidates in orange on the same map. MPS candidates that revisit nodes remain visible as dashed raw walks, but are explicitly marked ineligible for navigation. The comparison panel reports runtime, returned K candidates, shortest navigable candidate length, repeated-node candidates and shared benchmark inputs.
+
+The demonstration should not claim that one algorithm is universally better. Yen optimizes for loopless route alternatives; MPS ranks unconstrained walks. Reviewers should compare the trade-off between route diversity, path validity, candidate count and runtime for the same origin/destination pair.
+
 ## Response metrics
 
 The offline route response reports:
