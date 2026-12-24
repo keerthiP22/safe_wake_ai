@@ -17,6 +17,7 @@ from pathlib import Path
 import tempfile
 import time
 from typing import Any
+from urllib.parse import urlparse
 
 import geopandas as gpd
 import osmnx as ox
@@ -240,6 +241,8 @@ def collect(
     resume: bool = True,
 ) -> dict[str, Any]:
     """Collect all requested categories per tile and save an auditable manifest."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", run_id):
+        raise ValueError("run_id must be 1-80 safe filename characters.")
     if attempts < 1:
         raise ValueError("Attempts must be at least one.")
     if retry_delay_seconds < 0 or not math.isfinite(retry_delay_seconds):
@@ -249,10 +252,20 @@ def collect(
     if not study_polygon.is_valid or study_polygon.is_empty:
         raise ValueError("Study area must be a valid non-empty polygon.")
 
-    categories = list(selected_categories or QUERY_DEFINITIONS.keys())
+    categories = list(dict.fromkeys(selected_categories or QUERY_DEFINITIONS.keys()))
     unknown = sorted(set(categories) - set(QUERY_DEFINITIONS))
     if unknown:
         raise ValueError("Unknown OSM categories: " + ", ".join(unknown))
+
+    if overpass_endpoint:
+        parsed_endpoint = urlparse(overpass_endpoint)
+        if parsed_endpoint.scheme not in {"http", "https"} or not parsed_endpoint.netloc:
+            raise ValueError("Overpass endpoint must be an HTTP(S) base API URL.")
+        if parsed_endpoint.path.rstrip("/").endswith("/interpreter"):
+            raise ValueError(
+                "Pass the Overpass base API URL (for example https://overpass-api.de/api), "
+                "not the /interpreter endpoint; OSMnx appends /interpreter."
+            )
 
     root = output_directory.expanduser().resolve() / run_id
     root.mkdir(parents=True, exist_ok=True)
@@ -423,7 +436,6 @@ def collect(
                     "error_type": failure["error_type"],
                     "error": failure["error"],
                 })
-                completed_pairs += 1
             else:
                 _write_geojson(feature_path, payload)
                 count = len(payload["features"])
