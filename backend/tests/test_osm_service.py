@@ -553,6 +553,7 @@ class RouteEndpointRegressionTests(unittest.TestCase):
             ]
         }
         osm_response = {
+            "buffer_meters": 40.0,
             "elements": [
                 {
                     "type": "way",
@@ -657,10 +658,12 @@ class RouteEndpointRegressionTests(unittest.TestCase):
         route = body["routes"][0]
         self.assertEqual(route["osm_status"], "ok")
         self.assertEqual(route["establishment_distribution"]["count"], 1)
+        self.assertEqual(route["establishment_distribution"]["corridor_buffer_m"], 40.0)
         self.assertEqual(
             route["establishment_distribution"]["by_category"]["amenity"]["cafe"],
             1,
         )
+        self.assertIsNotNone(route["lighting_score"])
         self.assertEqual(route["osm_features"]["safety_prediction"]["safety_score"], prediction["safety_score"])
         self.assertEqual(route["osm_features"]["safety_prediction"]["safety_class"], prediction["safety_class"])
         self.assertEqual(
