@@ -1051,6 +1051,8 @@ export default function Home() {
   const [activeIndex, setActiveIndex] = useState(-1);
   const [searchError, setSearchError] = useState("");
   const toContainerRef = useRef<HTMLDivElement | null>(null);
+  const [destinationMapPickerOpen, setDestinationMapPickerOpen] = useState(false);
+  const [mapPickedDestination, setMapPickedDestination] = useState<Coordinates | null>(null);
 
   const [response, setResponse] = useState<RouteResponse | null>(null);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
@@ -1870,6 +1872,36 @@ export default function Home() {
     setShowResults(false);
     setActiveIndex(-1);
     setError("");
+  }
+
+  function openDestinationMapPicker() {
+    setMapPickedDestination(
+      destination
+        ? { latitude: destination.latitude, longitude: destination.longitude }
+        : null,
+    );
+    setShowResults(false);
+    setSearchError("");
+    setDestinationMapPickerOpen(true);
+  }
+
+  function closeDestinationMapPicker() {
+    setDestinationMapPickerOpen(false);
+    setMapPickedDestination(null);
+  }
+
+  function confirmMapPickedDestination() {
+    if (!mapPickedDestination) return;
+    const latitude = mapPickedDestination.latitude;
+    const longitude = mapPickedDestination.longitude;
+    selectDestination({
+      place_name: `Map pin · ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
+      latitude,
+      longitude,
+      type: "map_pin",
+      category: "Map selection",
+    });
+    closeDestinationMapPicker();
   }
 
   function clearDestination() {
