@@ -156,6 +156,30 @@ class Objective1SpatialIndexTests(unittest.TestCase):
                     output_path=root / "context.sqlite",
                 )
 
+
+    def test_builder_rejects_missing_query_outcome_even_without_error_record(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_dir = root / "data"
+            data_dir.mkdir()
+            self._write_cleaned_data(data_dir)
+            manifest_path = root / "collection_metadata.json"
+            self._manifest(manifest_path)
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["successful_queries"] = [
+                item for item in manifest["successful_queries"]
+                if item["category"] != "crossings"
+            ]
+            # No failed query is recorded: missing outcomes must still fail closed.
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "missing or unresolved"):
+                build_index(
+                    data_directory=data_dir,
+                    collection_manifest_path=manifest_path,
+                    output_path=root / "context.sqlite",
+                )
+
     def test_builder_can_explicitly_emit_incomplete_asset_without_claiming_complete_coverage(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
