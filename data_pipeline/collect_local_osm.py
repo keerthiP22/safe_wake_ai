@@ -18,7 +18,6 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import math
-import os
 from pathlib import Path
 import re
 import shutil
@@ -33,7 +32,7 @@ from shapely.geometry import mapping
 from data_pipeline import PIPELINE_VERSION
 from data_pipeline.collect_osm import (
     QUERY_DEFINITIONS,
-    STUDY_AREA_BOUNDS_WEST_SOUTH_EAST_NORTH,
+    STUDY_AREA_WEST_SOUTH_EAST_NORTH,
     STUDY_AREA_POLYGON,
     STUDY_AREA_CRS,
     _polygon_geojson,
@@ -287,18 +286,12 @@ def collect_local(
         "tile_id": "bengaluru_study_area",
         "bounds_wsen": bounds,
         "boundary": mapping(STUDY_AREA_POLYGON),
-        "area_sq_km": round(float(STUDY_AREA_POLYGON.area) * 111.32**2, 3),
     }
     tile_id = tile["tile_id"]
     started_at = previous.get("collection_started_at_utc") or utc_now()
     successful_by_category = {
         item.get("category"): item
         for item in previous.get("successful_queries", [])
-        if isinstance(item, dict)
-    }
-    failed_by_category = {
-        item.get("category"): item
-        for item in previous.get("failed_or_incomplete_queries", [])
         if isinstance(item, dict)
     }
     successful_queries: list[dict[str, Any]] = []
@@ -383,63 +376,98 @@ def collect_local(
             result = dict(previous_success)
             result["status"] = "resumed_empty" if checkpoint.get("feature_count", 0) == 0 else "resumed"
         else:
-            with tempfile.TemporaryDirectory(prefix=f"safewalk-{category}-") as directory:
-                payload = _extract_category(
-                    osmium=osmium,
-                    source_pbf=source,
-                    category=category,
-                    temp_dir=Path(directory),
-                    osmnx_module=ox,
-                )
-            _atomic_write_geojson(feature_path, payload)
-            feature_hash = sha256_file(feature_path)
-            feature_count = len(payload.get("features", []))
-            status = "empty" if feature_count == 0 else "downloaded"
-            checkpoint_payload = {
-                "tile_id": tile_id,
-                "category": category,
-                "query_hash": query_hash,
-                "feature_count": feature_count,
-                "feature_file_sha256": feature_hash,
-                "status": status,
-                "completed_at_utc": utc_now(),
-                "source_pbf_sha256": source_sha256,
-            }
-            atomic_write_json(checkpoint_path, checkpoint_payload)
-            result = {
-                "tile_id": tile_id,
-                "category": category,
-                "status": status,
-                "query_hash": query_hash,
-                "raw_feature_count": feature_count,
-                "record_count": feature_count,
-                "feature_file": feature_path.relative_to(run_root).as_posix(),
-                "feature_file_sha256": feature_hash,
-                "completed_at_utc": checkpoint_payload["completed_at_utc"],
-                "source_mode": "local_pbf",
-            }
+            try:
+                with tempfile.TemporaryDirectory(prefix=f"safewalk-{category}-") as directory:
+                    payload = _extract_category(
+                        osmium=osmium,
+                        source_pbf=source,
+                        category=category,
+                        temp_dir=Path(directory),
+                        osmnx_module=ox,
+                    )
+                _atomic_write_geojson(feature_path, payload)
+                feature_hash = sha256_file(feature_path)
+                feature_count = len(payload.get("features", []))
+                status = "empty" if feature_count == 0 else "downloaded"
+                checkpoint_payload = {
+                    "tile_id": tile_id,
+                    "category": category,
+                    "query_hash": query_hash,
+                    "feature_count": feature_count,
+                    "feature_file_sha256": feature_hash,
+                    "status": status,
+                    "completed_at_utc": utc_now(),
+                    "source_pbf_sha256": source_sha256,
+                }
+                atomic_write_json(checkpoint_path, checkpoint_payload)
+                result = {
+                    "tile_id": tile_id,
+                    "category": category,
+                    "status": status,
+                    "query_hash": query_hash,
+                    "raw_feature_count": feature_count,
+                    "record_count": feature_count,
+                    "feature_file": feature_path.relative_to(run_root).as_posix(),
+                    "feature_file_sha256": feature_hash,
+                    "completed_at_utc": checkpoint_payload["completed_at_utc"],
+                    "source_mode": "local_pbf",
+                }
+            except Exception as exc:
+                failure = {
+                    "tile_id": tile_id,
+                    "category": category,
+                    "error_type": type(exc).__name__,
+                    "error": str(exc)[:2000],
+                    "failed_at_utc": utc_now(),
+                    "source_pbf_sha256": source_sha256,
+                }
+                failures.append(failure)
+                manifest["successful_queries"] = successful_queries
+                manifest["failed_queries"] = failures
+                manifest["failed_or_incomplete_queries"] = failures
+                manifest["feature_counts"] = feature_counts
+                manifest["query_completion"] = {
+                    "completed_tile_category_queries": len(successful_queries),
+                    "expected_tile_category_queries": len(REQUIRED_CATEGORIES),
+                    "all_categories_complete": False,
+                    "all_tiles_covered": False,
+                }
+                manifest["collection_timestamp_utc"] = utc_now()
+                atomic_write_json(manifest_path, manifest)
+                continue
 
         successful_queries.append(result)
         feature_counts[category] = int(result.get("raw_feature_count", 0))
         manifest["successful_queries"] = successful_queries
+        manifest["failed_queries"] = failures
         manifest["feature_counts"] = feature_counts
         manifest["failed_or_incomplete_queries"] = failures
         manifest["query_completion"] = {
             "completed_tile_category_queries": len(successful_queries),
             "expected_tile_category_queries": len(REQUIRED_CATEGORIES),
-            "all_categories_complete": len(successful_queries) == len(REQUIRED_CATEGORIES),
-            "all_tiles_covered": len(successful_queries) == len(REQUIRED_CATEGORIES),
+            "all_categories_complete": (
+                len(successful_queries) == len(REQUIRED_CATEGORIES) and not failures
+            ),
+            "all_tiles_covered": (
+                len(successful_queries) == len(REQUIRED_CATEGORIES) and not failures
+            ),
         }
         manifest["collection_timestamp_utc"] = utc_now()
         atomic_write_json(manifest_path, manifest)
 
     manifest["collection_finished_at_utc"] = utc_now()
     manifest["collection_timestamp_utc"] = manifest["collection_finished_at_utc"]
+    manifest["failed_queries"] = failures
+    manifest["failed_or_incomplete_queries"] = failures
     manifest["query_completion"] = {
         "completed_tile_category_queries": len(successful_queries),
         "expected_tile_category_queries": len(REQUIRED_CATEGORIES),
-        "all_categories_complete": len(successful_queries) == len(REQUIRED_CATEGORIES),
-        "all_tiles_covered": len(successful_queries) == len(REQUIRED_CATEGORIES),
+        "all_categories_complete": (
+            len(successful_queries) == len(REQUIRED_CATEGORIES) and not failures
+        ),
+        "all_tiles_covered": (
+            len(successful_queries) == len(REQUIRED_CATEGORIES) and not failures
+        ),
     }
     atomic_write_json(manifest_path, manifest)
     return manifest
@@ -456,7 +484,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args()
+    args = _parser().parse_args(argv)
     manifest = collect_local(
         input_pbf=args.input,
         output_directory=args.output,
