@@ -9,6 +9,7 @@ SafeWalk AI is a prototype for comparing walking routes using pedestrian-infrast
 - `backend/` — FastAPI API, ORS/Nominatim integration, Overpass feature extraction, model inference, destination resolution, and unit tests.
 - `ml/` — dataset construction and Random Forest training scripts.
 - `data/` — processed Bengaluru OSM inputs and training datasets.
+- `data_pipeline/` — resumable tiled OSM collection, normalization, quality audit and SQLite spatial-index builders.
 - `artifacts/safe-pedestrian-route/` — React + TypeScript frontend artifact.
 - `lib/api-spec/` — generated/API contract material.
 - `.github/workflows/backend-tests.yml` — backend unit-test workflow.
@@ -22,7 +23,31 @@ The algorithms are connected to `POST /api/routes?mode=offline`. Use `algorithm=
 
 The route-generation code is operational against a valid local directed GraphML MultiDiGraph. **The Bengaluru graph asset is not present in this repository**, so Bengaluru offline routes are currently blocked until `data/offline/bengaluru_walk.graphml` is supplied or `SAFEWALK_GRAPH_PATH` points to a validated graph. The route API and capability endpoint report that state explicitly.
 
-## Backend setup
+## Objective 1 — reproducible OSM data pipeline
+
+The Objective 1 pipeline collects the Bengaluru study area in resumable tiles, preserves raw OSM GeoJSON and OSM element identifiers, normalizes pedestrian infrastructure, and records query coverage, checksums and data-quality summaries.
+
+Install the backend requirements first. Then run:
+
+```bash
+# Collect the four core categories plus buildings and named establishments.
+python -m data_pipeline.collect_osm --run-id bengaluru-expanded-v2
+
+# Normalize the successful tile outputs into the repository's cleaned CSV contract.
+python -m data_pipeline.prepare_data --run-id bengaluru-expanded-v2
+
+# Build a read-only-compatible WKB/R-tree index for route-context queries.
+python -m data_pipeline.build_spatial_index \
+  --collection-manifest data/raw/osm/bengaluru-expanded-v2/collection_metadata.json \
+  --output data/offline/bengaluru_context_bengaluru-expanded-v2.sqlite
+```
+
+The collector saves a checkpoint for every tile/category pair and resumes only when the query definition and file checksum match. A successfully completed query returning zero features is recorded as an empty result; a timeout or provider error remains unresolved and does not count as coverage. The data-quality report records geometry types, bounds, duplicate IDs, invalid rows, missing tag counts and output SHA-256 values.
+
+The OSM feature query timestamp is the time the collection was performed. OSMnx's feature query does not expose an exact Overpass database snapshot timestamp, so the pipeline does not claim one. Missing OSM tags remain missing; the pipeline does not infer sidewalk presence, lamp operation or traffic conditions.
+
+Large raw extracts, checkpoints and local SQLite files are intentionally excluded from Git. Keep the collection manifest, cleaned outputs, quality report and database provenance sidecar with the submitted project artifacts.
+
 
 Use Python 3.13 or later.
 
