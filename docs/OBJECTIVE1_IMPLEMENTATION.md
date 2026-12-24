@@ -31,7 +31,35 @@ The collector queries six categories. Establishment collection includes offices 
 
 Overpass tag dictionaries have union semantics: a feature matching any query arm can be returned. Features are identified by OSM element type and OSM numeric ID. A node, way and relation with the same numeric ID are different OSM elements and are not merged.
 
-## Reproducible collection
+## Preferred path when a local Bengaluru PBF already exists
+
+A local OSM PBF extract is available in the validation worktree:
+
+```text
+../safe_walk_ai_validation/data/offline_builder/bengaluru_walk_extract.osm.pbf
+```
+
+Its declared PBF header bounds and the XML extract's `<bounds>` both match the complete SafeWalk study rectangle (77.38, 12.78, 77.90, 13.38). The PBF's reported data-object bounding box is wider because complete OSM objects/referenced geometry can extend beyond the declared extract rectangle. The local collector uses the declared header bounds as the coverage contract and OSMnx's polygon filter to retain features intersecting the SafeWalk study polygon. Do not treat the wider object bounds as proof of extra study-area coverage.
+
+Use the local collector first; it makes **zero Overpass/network requests** and writes the same collection manifest and raw GeoJSON checkpoint contract used by preprocessing and the SQLite builder:
+
+```bash
+python -m data_pipeline.collect_local_osm \
+  --input ../safe_walk_ai_validation/data/offline_builder/bengaluru_walk_extract.osm.pbf \
+  --run-id bengaluru-local-pbf-v1
+```
+
+The command requires the `osmium` CLI and the project's OSMnx installation. It runs `osmium tags-filter` once per category, retaining referenced nodes/ways/relations, converts each filtered PBF to temporary OSM XML, then calls `osmnx.features.features_from_xml` with the category tag union and the study-area polygon. Osmium's filter expressions are ORed and referenced objects are retained unless `-R` is passed; this pipeline deliberately does not use `-R`. OSMnx's XML reader filters an already-downloaded local file and makes no Overpass request.
+
+The manifest records the original PBF SHA-256, byte size, source path, declared header bounds, actual data-object bounds, Osmium/OSMnx versions, and first/last object timestamps when available. The last individual object timestamp (currently 2026-12-01T14:56:23Z) is **not** the extract snapshot timestamp. The source PBF header did not provide an extract replication timestamp, so `osm_snapshot_timestamp` remains null. A local file modification date is not substituted for source provenance.
+
+The local run has one full-study-area tile and six category outcomes. Its query hashes include the original PBF checksum, category filters, study polygon and tool versions. The same `--run-id` resumes only a matching PBF/checkpoint; use a new run ID for a different extract. If the category extraction fails, the failure is recorded and the run remains incomplete.
+
+After the local collector reports `6/6` complete, run the existing preprocessing and index commands below with `--run-id bengaluru-local-pbf-v1`. Keep the earlier partial Overpass run (`bengaluru-expanded-v2`) as a separate run; do not mix its checkpoints or manifest with the PBF collection.
+
+## Overpass collection fallback
+
+Use Overpass only when no suitable local extract exists or when a quality audit identifies a specific missing coverage area/category. The live collector remains available:
 
 From the repository root:
 
@@ -44,7 +72,7 @@ python -m data_pipeline.collect_osm \
   --run-id bengaluru-expanded-v2
 ```
 
-The collector writes:
+The Overpass collector writes:
 
 ```text
 data/raw/osm/bengaluru-expanded-v2/
@@ -88,12 +116,14 @@ A partial-category run is useful for debugging but is not a complete Objective 1
 
 ## Preprocessing and cleaning
 
-After collection:
+After either collection path, preprocess the matching run:
 
 ```bash
 python -m data_pipeline.prepare_data \
-  --run-id bengaluru-expanded-v2
+  --run-id bengaluru-local-pbf-v1
 ```
+
+For the PBF-backed run, this reads the six local raw GeoJSON checkpoints. To preprocess the separate Overpass run instead, substitute `bengaluru-expanded-v2`. Never combine the two run IDs.
 
 By default, outputs are isolated under `data/processed/<run-id>/cleaned/`:
 
@@ -119,10 +149,10 @@ Build the SQLite index after preprocessing:
 
 ```bash
 python -m data_pipeline.build_spatial_index \
-  --data-directory data/processed/bengaluru-expanded-v2/cleaned \
-  --collection-manifest data/raw/osm/bengaluru-expanded-v2/collection_metadata.json \
-  --quality-report data/processed/bengaluru-expanded-v2/objective1_data_quality_report.json \
-  --output data/offline/bengaluru_context_bengaluru-expanded-v2.sqlite
+  --data-directory data/processed/bengaluru-local-pbf-v1/cleaned \
+  --collection-manifest data/raw/osm/bengaluru-local-pbf-v1/collection_metadata.json \
+  --quality-report data/processed/bengaluru-local-pbf-v1/objective1_data_quality_report.json \
+  --output data/offline/bengaluru_context_bengaluru-local-pbf-v1.sqlite
 ```
 
 The index is created atomically and contains:
