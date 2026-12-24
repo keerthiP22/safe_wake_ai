@@ -18,16 +18,16 @@ The pipeline uses the same Bengaluru study-area bounds already used by the proje
 
 ## Categories and OSM query definitions
 
-The collector queries six categories:
+The collector queries six categories. Establishment collection includes offices and public-transport features in addition to amenities, shops, tourism and leisure; crossing collection also includes `footway=crossing`:
 
 | Category | OSM tag query | Purpose |
 |---|---|---|
 | Pedestrian roads | `highway=*` | Highway ways that pass pedestrian-access filtering; road attributes |
-| Crossings | `highway=crossing` OR `crossing=*` | Crossing locations and mapped crossing attributes |
+| Crossings | `highway=crossing` OR `crossing=*` OR `footway=crossing` | Crossing locations and mapped crossing attributes |
 | Lit features | `lit=*` | Lighting-related mapped features |
 | Street lamps | `man_made=street_lamp` OR `highway=street_lamp` | Mapped street lamp locations |
 | Buildings | `building=*` | Building footprints and available building-use tags |
-| Establishments | `amenity=*`, `healthcare=*`, `shop=*`, `tourism=*` OR `leisure=*` | Named places and nearby urban context |
+| Establishments | `amenity=*`, `healthcare=*`, `shop=*`, `tourism=*`, `leisure=*`, `office=*`, `public_transport=*` | Named places and nearby urban context |
 
 Overpass tag dictionaries have union semantics: a feature matching any query arm can be returned. Features are identified by OSM element type and OSM numeric ID. A node, way and relation with the same numeric ID are different OSM elements and are not merged.
 
@@ -61,11 +61,11 @@ data/raw/osm/bengaluru-expanded-v2/
     establishments/
 ```
 
-Each tile/category pair has a deterministic query hash. On a rerun, the collector reuses an existing checkpoint only when the query hash matches and the stored feature file's SHA-256 is unchanged. A changed query or altered raw file is fetched again.
+Each tile/category pair has a deterministic query hash. On a rerun, the collector reuses an existing checkpoint only when the query hash matches and the stored feature file's SHA-256 is unchanged. A changed query, OSMnx version, Overpass endpoint or altered raw file is fetched again. Preprocessing also verifies each raw feature file's recorded SHA-256 before reading it, and stops if a checkpoint has been changed after collection.
 
 Transient errors are retried with exponential backoff. A provider response that OSMnx identifies as “no matching features” is recorded as a successfully completed empty result. A timeout, server error, malformed response or exhausted retry budget is recorded as unresolved. Empty is not treated as a failure, and a failure is never treated as evidence that a category was absent in that tile.
 
-The collection manifest records the study-area polygon, tile bounds, query definitions, query hashes, per-tile/category outcomes, feature counts, attempt records, timestamps, software version and unresolved queries. The query timestamp is when collection occurred. OSMnx feature queries do not expose the exact Overpass database snapshot timestamp; no snapshot timestamp is fabricated.
+The collection manifest records the study-area polygon, tile bounds, query definitions, query hashes (including OSMnx version and Overpass endpoint), per-tile/category outcomes, feature counts, attempt records, timestamps, software version and unresolved queries. It includes © OpenStreetMap contributors attribution and the Open Database License (ODbL-1.0). OSMnx 2.x is configured through `ox.settings.overpass_url`; the CLI accepts a base API URL such as `https://overpass-api.de/api` (not the `/interpreter` path, which OSMnx appends itself). HTTP response cache files are stored inside that run's ignored raw-data folder. The query timestamp is when collection occurred. OSMnx feature queries do not expose the exact Overpass database snapshot timestamp; no snapshot timestamp is fabricated.
 
 Optional collection controls:
 
@@ -130,7 +130,7 @@ The index is created atomically and contains:
 
 The index is validated with `PRAGMA integrity_check` and bidirectional feature-table/R-tree consistency checks. It preserves geometry types and full geometry. The existing route-context provider opens the index read-only and performs exact geometry filtering after R-tree candidate lookup.
 
-The provider's current completeness contract requires the four core categories: roads, crossings, street lamps and lit features. Buildings and establishments are retained in the database for future contextual queries but do not substitute for any of those four categories. An explicitly incomplete build can be produced with `--allow-incomplete-coverage`; the stored manifest then reports incomplete coverage and the route provider must withhold complete-context scoring.
+The provider's current completeness contract requires the four core categories: roads, crossings, street lamps and lit features. Buildings and establishments are retained in the database for future contextual queries but do not substitute for any of those four categories. The default builder refuses missing/unresolved required tile-category queries. It also fails closed on invalid core-category geometries instead of silently publishing a database that claims complete context coverage. An explicitly incomplete build can be produced with `--allow-incomplete-coverage`; the stored manifest then reports incomplete coverage and the route provider must withhold complete-context scoring.
 
 Once the new database is validated, configure it explicitly:
 
