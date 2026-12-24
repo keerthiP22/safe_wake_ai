@@ -31,6 +31,10 @@ CATEGORY_INPUTS = {
     "establishments": ("cleaned_bengaluru_establishments.csv", "establishments"),
 }
 REQUIRED_CONTEXT_CATEGORIES = ("roads", "crossings", "street_lamps", "lit_features")
+REQUIRED_OBJECTIVE1_SOURCE_CATEGORIES = (
+    "pedestrian_roads", "crossings", "lit_features",
+    "street_lamps", "buildings", "establishments",
+)
 SCHEMA_VERSION = 2
 
 
@@ -189,7 +193,7 @@ def build_index(
     collection = _read_collection_manifest(collection_manifest_path)
     context_manifest = _context_coverage_manifest(collection)
     required_missing = [
-        source for source in ("pedestrian_roads", "crossings", "street_lamps", "lit_features")
+        source for source in REQUIRED_OBJECTIVE1_SOURCE_CATEGORIES
         if source not in collection.get("query_definitions", {})
     ]
     if required_missing and not allow_incomplete_coverage:
@@ -197,11 +201,16 @@ def build_index(
             "Collection manifest does not define required context categories: "
             + ", ".join(required_missing)
         )
-    if not context_manifest.get("query_completion", {}).get("all_categories_complete") and not allow_incomplete_coverage:
+    data_collection_complete = bool(
+        collection.get("query_completion", {}).get("all_categories_complete")
+        and not collection.get("failed_or_incomplete_queries", [])
+        and set(REQUIRED_OBJECTIVE1_SOURCE_CATEGORIES).issubset(collection.get("query_definitions", {}))
+    )
+    if not data_collection_complete and not allow_incomplete_coverage:
         raise ValueError(
-            "One or more required OSM tile/category queries are missing or unresolved. "
-            "Resolve them or explicitly use --allow-incomplete-coverage to build an index "
-            "that reports incomplete coverage."
+            "The full Objective 1 collection is incomplete: every tile/category query for "
+            "roads, crossings, lighting, street lamps, buildings and establishments must "
+            "complete. Resolve missing queries or explicitly use --allow-incomplete-coverage."
         )
 
     fd, temporary_name = tempfile.mkstemp(
@@ -386,6 +395,8 @@ def build_index(
                 "schema_version": SCHEMA_VERSION,
                 "crs": "EPSG:4326",
                 "collection_metadata": context_manifest,
+                "collection_metadata_full": collection,
+                "objective1_data_collection_complete": data_collection_complete,
                 "collection_metadata_sha256": collection_hash,
                 "collection_provenance": {
                     "run_id": collection.get("run_id"),
@@ -460,6 +471,7 @@ def build_index(
         "collection_run_id": collection.get("run_id"),
         "collection_manifest_sha256": sha256_file(collection_manifest_path),
         "context_coverage_complete": context_manifest.get("query_completion", {}).get("all_categories_complete", False),
+        "data_collection_complete": data_collection_complete,
         "build_duration_seconds": round(duration, 3),
         "sqlite_page_count": int(page_count),
         "sqlite_page_size_bytes": int(page_size),
