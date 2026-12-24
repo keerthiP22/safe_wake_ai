@@ -4,6 +4,14 @@
 
 Objective 3 compares walking-route alternatives using infrastructure suitability, distance, mapped lighting and mapped establishment distribution. It supports Normal and Night preference modes. Route scoring is a relative preference mechanism; it is not a prediction of personal safety, crime, accidents or pedestrian activity.
 
+## Primary reviewer demonstration: Yen vs MPS 1999
+
+This is the central Objective 3 comparison, not a secondary metric. Both algorithms run on the same loaded directed pedestrian MultiDiGraph, with the same snapped start and destination nodes, the same K and the same positive `length` edge-cost (metres). Each algorithm is executed three times; the API reports median, minimum and maximum algorithm runtime.
+
+The results are displayed side by side, with Yen candidates in blue and MPS 1999 candidates in orange on the same map. Repeated-node MPS walks remain visible as dashed raw candidates but are not enabled for navigation. The summary compares execution time, candidates returned, shortest navigable candidate length, repeated-node candidates, and graph/input metadata.
+
+Do not claim a universal winner: Yen produces loopless alternatives, while MPS 1999 ranks unconstrained walks. The result demonstrates their behavior and trade-offs for the same concrete route request.
+
 ## Implemented
 
 ### Online route comparison
