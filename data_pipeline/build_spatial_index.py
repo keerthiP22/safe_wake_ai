@@ -406,7 +406,7 @@ def build_index(
                         missing_required_datasets.append(filename)
                     if category in REQUIRED_CONTEXT_CATEGORIES:
                         missing_context_datasets.append(filename)
-                    if category in REQUIRED_OBJECTIVE1_SOURCE_CATEGORIES and not allow_incomplete_coverage:
+                    if category in REQUIRED_OBJECTIVE1_DATASET_CATEGORIES and not allow_incomplete_coverage:
                         raise FileNotFoundError(
                             f"Required Objective 1 cleaned OSM dataset is missing: {path}"
                         )
@@ -493,7 +493,7 @@ def build_index(
                     except (ValueError, TypeError, KeyError, json.JSONDecodeError):
                         invalid += 1
                 invalid_total += invalid
-                if category in REQUIRED_OBJECTIVE1_SOURCE_CATEGORIES:
+                if source_category in REQUIRED_OBJECTIVE1_SOURCE_CATEGORIES:
                     invalid_objective1_total += invalid
                 if category in REQUIRED_CONTEXT_CATEGORIES:
                     invalid_required_total += invalid
