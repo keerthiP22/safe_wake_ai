@@ -33,16 +33,18 @@ Install the backend requirements first. Then run:
 # Collect the four core categories plus buildings and named establishments.
 python -m data_pipeline.collect_osm --run-id bengaluru-expanded-v2
 
-# Normalize the successful tile outputs into the repository's cleaned CSV contract.
+# Normalize into a run-specific directory; legacy Objective 2 CSVs are untouched.
 python -m data_pipeline.prepare_data --run-id bengaluru-expanded-v2
 
 # Build a read-only-compatible WKB/R-tree index for route-context queries.
 python -m data_pipeline.build_spatial_index \
+  --data-directory data/processed/bengaluru-expanded-v2/cleaned \
   --collection-manifest data/raw/osm/bengaluru-expanded-v2/collection_metadata.json \
+  --quality-report data/processed/bengaluru-expanded-v2/objective1_data_quality_report.json \
   --output data/offline/bengaluru_context_bengaluru-expanded-v2.sqlite
 ```
 
-The collector saves a checkpoint for every tile/category pair and resumes only when the query definition and file checksum match. A successfully completed query returning zero features is recorded as an empty result; a timeout or provider error remains unresolved and does not count as coverage. The data-quality report records geometry types, bounds, duplicate IDs, invalid rows, missing tag counts and output SHA-256 values.
+The collector saves a checkpoint for every tile/category pair and resumes only when the query definition and file checksum match. Preprocessing writes to `data/processed/<run-id>/cleaned` by default, avoiding the legacy `data/cleaned_bengaluru_*.csv` files used by Objective 2. A successfully completed query returning zero features is recorded as an empty result; a timeout or provider error remains unresolved and does not count as coverage. The data-quality report records geometry types, bounds, duplicate IDs, invalid rows, missing tag counts and output SHA-256 values.
 
 The OSM feature query timestamp is the time the collection was performed. OSMnx's feature query does not expose an exact Overpass database snapshot timestamp, so the pipeline does not claim one. Missing OSM tags remain missing; the pipeline does not infer sidewalk presence, lamp operation or traffic conditions.
 
