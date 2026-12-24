@@ -119,6 +119,17 @@ type Route = {
     route_overlap_with_other_algorithm?: Record<string, number>;
   };
   infrastructure_suitability?: { status: string; reason?: string; score?: number | null };
+  lighting_score?: number | null;
+  establishment_distribution?: EstablishmentDistribution;
+  route_rank_status?: "scored" | "insufficient_data";
+  ranking_reason?: string;
+  score_breakdown?: {
+    context_mode: ContextMode;
+    infrastructure_score: number;
+    lighting_score: number | null;
+    distance_score: number;
+    weights: { infrastructure: number; lighting: number; distance: number };
+  };
   geometry?: {
     type: "LineString";
     coordinates: [number, number][];
@@ -128,6 +139,9 @@ type Route = {
   osm_features?: {
     safety_prediction?: SafetyPrediction;
     explanation?: Explanation;
+    lighting_score?: number | null;
+    ml_features?: { lighting_score?: number | null };
+    establishment_distribution?: EstablishmentDistribution;
   } | null;
 };
 
@@ -177,6 +191,16 @@ type RouteResponse = {
   status: string;
   profile: string;
   routing_mode?: string;
+  context_mode?: ContextMode;
+  route_ranking?: {
+    context_mode: ContextMode;
+    weights: { infrastructure: number; lighting: number; distance: number };
+    ranked_candidate_count: number;
+    unranked_candidate_count: number;
+    ranking_status: string;
+    score_semantics: string;
+    recommended_route_id?: string | null;
+  };
   route_count: number;
   navigable_route_count?: number;
   algorithm_comparison?: {
@@ -231,6 +255,15 @@ type MapPoint = [number, number];
  * { latitude, longitude } as `start`. */
 type StartMode = "live" | "manual";
 type RoutingMode = "online" | "offline";
+type ContextMode = "normal" | "night";
+type EstablishmentDistribution = {
+  status?: string;
+  count: number | null;
+  by_category?: Record<string, Record<string, number>>;
+  corridor_buffer_m?: number | null;
+  reason?: string;
+  interpretation?: string;
+};
 
 /* -------------------------------------------------------------------------- */
 /* Config                                                                     */
@@ -908,9 +941,10 @@ function AppMap({
 export default function Home() {
   const [userLocation, setUserLocation] = useState<Coordinates | null>(null);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
-  const [routingMode, setRoutingMode] = useState<RoutingMode>(
-    navigator.onLine ? "online" : "offline",
-  );
+  const [routingMode, setRoutingMode] = useState<RoutingMode>("online");
+  const [contextMode, setContextMode] = useState<ContextMode>("normal");
+  const [offlineAvailable, setOfflineAvailable] = useState(false);
+  const [offlineReason, setOfflineReason] = useState("Checking local routing capability…");
   const [locationStatus, setLocationStatus] = useState<
     "idle" | "loading" | "ready" | "error"
   >("idle");
@@ -989,6 +1023,35 @@ export default function Home() {
     };
   }, []);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/routing/capabilities", { signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error(`Capability check failed (HTTP ${response.status}).`);
+        return response.json();
+      })
+      .then((data) => {
+        const available = Boolean(data?.offline?.available);
+        setOfflineAvailable(available);
+        setOfflineReason(
+          available
+            ? "The local pedestrian graph is available. Offline routing uses the local graph and does not fall back to ORS."
+            : data?.offline?.reason ?? "The local pedestrian graph is not configured.",
+        );
+        setRoutingMode((current) => {
+          if (!available && current === "offline") return "online";
+          if (available && !navigator.onLine) return "offline";
+          return current;
+        });
+      })
+      .catch((error) => {
+        if ((error as Error).name === "AbortError") return;
+        setOfflineAvailable(false);
+        setOfflineReason("Unable to verify the local pedestrian graph. Offline routing stays disabled.");
+        setRoutingMode((current) => current === "offline" ? "online" : current);
+      });
+    return () => controller.abort();
+  }, []);
 
   /* Destination (TO) search — biased toward the live location when known. */
   useEffect(() => {
@@ -1801,9 +1864,15 @@ export default function Home() {
     setLoading(true);
 
     try {
-      const routeQuery = routingMode === "offline"
-        ? "?mode=offline&algorithm=both&k=3"
-        : "?mode=online";
+      const routeParams = new URLSearchParams({
+        mode: routingMode,
+        context_mode: contextMode,
+      });
+      if (routingMode === "offline") {
+        routeParams.set("algorithm", "both");
+        routeParams.set("k", "3");
+      }
+      const routeQuery = `?${routeParams.toString()}`;
       const result = await fetchWithDeadline(fetch, `/api/routes${routeQuery}`, {
         method: "POST",
         signal: controller.signal,
@@ -2182,15 +2251,44 @@ export default function Home() {
                       <button
                         type="button"
                         aria-pressed={routingMode === "offline"}
-                        disabled
-                        aria-disabled="true"
-                        className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition opacity-60 cursor-not-allowed ${routingMode === "offline" ? "border-primary bg-primary/10 text-primary" : "border-border bg-card"}`}
+                        disabled={!offlineAvailable}
+                        aria-disabled={!offlineAvailable}
+                        onClick={() => offlineAvailable && setRoutingMode("offline")}
+                        className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${routingMode === "offline" ? "border-primary bg-primary/10 text-primary" : "border-border bg-card"} ${!offlineAvailable ? "cursor-not-allowed opacity-60" : "hover:bg-muted"}`}
                       >
-                        Offline · not configured
+                        {offlineAvailable ? "Offline · Yen/MPS" : "Offline · graph unavailable"}
+                      </button>
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">{offlineReason}</p>
+                  </div>
+
+                  <div>
+                    <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                      Route preference
+                    </p>
+                    <div role="group" aria-label="Route preference" className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        aria-pressed={contextMode === "normal"}
+                        onClick={() => setContextMode("normal")}
+                        className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${contextMode === "normal" ? "border-primary bg-primary/10 text-primary" : "border-border bg-card hover:bg-muted"}`}
+                      >
+                        Normal · balanced
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={contextMode === "night"}
+                        onClick={() => setContextMode("night")}
+                        className={`rounded-xl border px-3 py-2.5 text-sm font-semibold transition ${contextMode === "night" ? "border-primary bg-primary/10 text-primary" : "border-border bg-card hover:bg-muted"}`}
+                      >
+                        Night · lighting weighted
                       </button>
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      Bundled offline place suggestions are available. Offline route generation is disabled until the local pedestrian graph and Yen/MPS backend are restored.
+                      {contextMode === "night"
+                        ? "Night preference increases the weight of mapped lighting data. It cannot confirm that lights work or that a street is safe."
+                        : "Normal preference balances mapped infrastructure suitability and route distance."}
+                      {" "}Apply your selected preference when you calculate routes.
                     </p>
                   </div>
                   {/* FROM */}
@@ -2676,8 +2774,18 @@ export default function Home() {
               </div>
             </div>
 
-            <div className="inline-flex items-center rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-muted-foreground">
-              Generated {response.routing_mode === "online" ? "online with ORS" : "offline with the local graph"}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-muted-foreground">
+                Generated {response.routing_mode === "online" ? "online with ORS" : "offline with the local graph"}
+              </div>
+              <div className="inline-flex items-center rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-muted-foreground">
+                {response.context_mode === "night" ? "Night preference" : "Normal preference"}
+              </div>
+              {response.route_ranking && (
+                <div className="inline-flex items-center rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-muted-foreground">
+                  {response.route_ranking.ranked_candidate_count} scored · {response.route_ranking.unranked_candidate_count} unranked
+                </div>
+              )}
             </div>
 
             {response.algorithm_comparison && (
@@ -2799,9 +2907,18 @@ export default function Home() {
                   <div className="mt-4 space-y-3">
                     {response.routes.map((route) => {
                       const score =
-                        route.osm_features?.safety_prediction?.safety_score;
+                        route.osm_features?.safety_prediction?.safety_score
+                        ?? route.infrastructure_suitability?.score;
                       const classification = route.osm_features?.safety_prediction?.safety_class;
                       const routeScore = route.route_score;
+                      const lightingScore = route.lighting_score
+                        ?? route.osm_features?.lighting_score
+                        ?? route.osm_features?.ml_features?.lighting_score;
+                      const establishments = route.establishment_distribution
+                        ?? route.osm_features?.establishment_distribution;
+                      const establishmentSummary = Object.entries(establishments?.by_category ?? {})
+                        .flatMap(([family, values]) => Object.entries(values).map(([kind, count]) => `${count} ${kind}`))
+                        .slice(0, 4);
                       const selected =
                         route.route_id === selectedRoute.route_id;
                       const recommended =
@@ -2845,7 +2962,29 @@ export default function Home() {
                             <div className="mt-3 rounded-xl bg-slate-50 p-3 text-sm">
                               <p className="font-semibold text-slate-800">Infrastructure suitability index · {typeof score === "number" && Number.isFinite(score) ? `${Math.round(score)}/100` : "Score unavailable"}</p>
                               <p className="mt-1 text-xs text-slate-600">Classification: {suitabilityLabel(score, classification)}</p>
-                              <p className="mt-1 text-xs text-slate-600">Existing ML assessment; independent of contextual activity.</p>
+                              <p className="mt-1 text-xs text-slate-600">Heuristic ML infrastructure estimate; not a real-world safety probability.</p>
+                              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
+                                <span>
+                                  Mapped lighting evidence: {typeof lightingScore === "number" && Number.isFinite(lightingScore)
+                                    ? `${Math.round(lightingScore * 100)}/100`
+                                    : "Unavailable"}
+                                </span>
+                                <span>
+                                  Named places in route corridor: {typeof establishments?.count === "number"
+                                    ? establishments.count
+                                    : "Unavailable"}
+                                </span>
+                              </div>
+                              {establishmentSummary.length > 0 && (
+                                <p className="mt-1 text-xs text-slate-600">Mapped categories: {establishmentSummary.join(" · ")}</p>
+                              )}
+                              {establishments?.corridor_buffer_m && (
+                                <p className="mt-1 text-xs text-slate-500">Counted within {establishments.corridor_buffer_m} m of route geometry.</p>
+                              )}
+                              <p className="mt-1 text-xs text-slate-500">
+                                OSM place counts do not indicate opening hours, occupancy, foot traffic or safety.
+                                {establishments?.status === "unavailable" && establishments.reason ? ` ${establishments.reason}` : ""}
+                              </p>
                             </div>
                             {route.navigation_eligible === false && (
                               <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
