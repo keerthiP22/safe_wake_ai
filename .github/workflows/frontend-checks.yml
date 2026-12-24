@@ -6,6 +6,7 @@ on:
       - main
       - chatgpt/objective4-assistance-backend
       - chatgpt/objective3-route-completion
+      - chatgpt/objective1-data-pipeline
   pull_request:
     branches:
       - main
