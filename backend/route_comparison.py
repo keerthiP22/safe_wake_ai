@@ -24,14 +24,21 @@ CONTEXT_WEIGHTS = {
 }
 
 
-def _finite_score(value: Any, *, minimum: float = 0.0, maximum: float = 100.0) -> float | None:
+def _finite_score(
+    value: Any,
+    *,
+    minimum: float = 0.0,
+    maximum: float | None = 100.0,
+) -> float | None:
     if isinstance(value, bool):
         return None
     try:
         score = float(value)
     except (TypeError, ValueError):
         return None
-    if not math.isfinite(score) or score < minimum or score > maximum:
+    if not math.isfinite(score) or score < minimum:
+        return None
+    if maximum is not None and score > maximum:
         return None
     return score
 
@@ -84,7 +91,13 @@ def score_and_rank_routes(
 
     for original in routes:
         route = dict(original)
-        distance = _finite_score(route.get("distance_m"), minimum=0.000001)
+        # Distances are measured in metres and routinely exceed 100; only
+        # normalized component scores have an upper bound of 100.
+        distance = _finite_score(
+            route.get("distance_m"),
+            minimum=0.000001,
+            maximum=None,
+        )
         infrastructure = _infrastructure_score(route)
         lighting = _lighting_score(route)
         route["lighting_score"] = None if lighting is None else round(lighting / 100.0, 4)
