@@ -328,7 +328,7 @@ def collect(
             "overpass_rate_limit_respected": True,
         },
         "filtering_rules": {
-            "roads": "All highway-tagged OSM features are collected; preprocessing applies the shared conservative pedestrian_edge_decision policy.",
+            "roads": "All highway-tagged OSM features are collected; preprocessing keeps only highway ways and applies the shared conservative pedestrian_edge_decision policy.",
             "crossings": "Union of highway=crossing, footway=crossing and any crossing=* feature.",
             "lit_features": "Any feature with a lit tag, with original geometry and tags preserved.",
             "street_lamps": "Union of man_made=street_lamp and highway=street_lamp.",
