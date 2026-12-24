@@ -206,6 +206,15 @@ class Objective1PreprocessingTests(unittest.TestCase):
                     },
                     "geometry": mapping(LineString([(77.602, 12.970), (77.603, 12.970)])),
                 },
+                {
+                    "type": "Feature",
+                    "properties": {
+                        "element": "node",
+                        "id": 103,
+                        "highway": "street_lamp",
+                    },
+                    "geometry": mapping(Point(77.604, 12.970)),
+                },
             ]
             crossing = [
                 {
@@ -265,7 +274,10 @@ class Objective1PreprocessingTests(unittest.TestCase):
             self.assertEqual(report["deduplication"]["pedestrian_roads"]["duplicate_osm_elements_removed"], 1)
             self.assertEqual(
                 report["filtering"]["pedestrian_roads"]["pedestrian_access_rejections"],
-                {"motorway_or_non_walkable_road_class": 1},
+                {
+                    "motorway_or_non_walkable_road_class": 1,
+                    "non_way_highway_element": 1,
+                },
             )
             self.assertTrue((root / "report.json").is_file())
 
