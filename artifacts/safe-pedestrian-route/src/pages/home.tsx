@@ -2653,6 +2653,20 @@ export default function Home() {
                       )}
                     </div>
 
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={openDestinationMapPicker}
+                        className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border bg-card px-3.5 text-sm font-semibold text-foreground shadow-sm transition hover:bg-muted"
+                      >
+                        <Crosshair className="h-4 w-4" />
+                        Choose on map
+                      </button>
+                      <p className="text-xs text-muted-foreground">
+                        Or search for a place above
+                      </p>
+                    </div>
+
                     {showResults && (
                       <div
                         id="destination-search-results"
@@ -3453,6 +3467,104 @@ export default function Home() {
           </p>
         )}
       </div>
+
+      {destinationMapPickerOpen && (() => {
+        const pickerCenter = mapPickedDestination
+          ?? (destination
+            ? { latitude: destination.latitude, longitude: destination.longitude }
+            : null)
+          ?? selectedStart
+          ?? userLocation
+          ?? { latitude: 12.9716, longitude: 77.5946 };
+
+        return (
+          <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm sm:p-6">
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="destination-map-picker-title"
+              className="flex h-[min(92vh,900px)] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-2xl"
+            >
+              <header className="flex items-start justify-between gap-4 border-b border-border px-4 py-4 sm:px-6">
+                <div>
+                  <h2 id="destination-map-picker-title" className="text-lg font-bold">
+                    Choose destination on map
+                  </h2>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Tap or click anywhere on the map to place your destination pin.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeDestinationMapPicker}
+                  aria-label="Close map picker"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </header>
+
+              <div className="relative min-h-0 flex-1 bg-muted">
+                <MapContainer
+                  center={[pickerCenter.latitude, pickerCenter.longitude]}
+                  zoom={14}
+                  scrollWheelZoom
+                  zoomControl
+                  className="h-full w-full"
+                  style={{ background: "hsl(var(--muted))" }}
+                >
+                  <TileLayer
+                    attribution="&copy; OpenStreetMap contributors"
+                    url={TILE_URL}
+                  />
+                  <DestinationMapClickHandler
+                    selected={mapPickedDestination}
+                    onSelect={setMapPickedDestination}
+                  />
+                </MapContainer>
+                <div className="pointer-events-none absolute left-1/2 top-4 z-[500] -translate-x-1/2 rounded-full border border-border bg-card/95 px-4 py-2 text-xs font-semibold text-foreground shadow-lg">
+                  <MapPin className="mr-1.5 inline h-3.5 w-3.5 text-red-600" />
+                  {mapPickedDestination ? "Destination pin placed" : "Tap the map to drop a pin"}
+                </div>
+              </div>
+
+              <footer className="flex flex-col gap-3 border-t border-border px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                <div className="min-w-0 text-sm">
+                  {mapPickedDestination ? (
+                    <>
+                      <p className="font-semibold text-foreground">Selected coordinates</p>
+                      <p className="mt-0.5 break-all text-xs text-muted-foreground tabular-nums">
+                        {mapPickedDestination.latitude.toFixed(6)}, {mapPickedDestination.longitude.toFixed(6)}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      No point selected. Tap the map to choose a destination.
+                    </p>
+                  )}
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <button
+                    type="button"
+                    onClick={closeDestinationMapPicker}
+                    className="min-h-10 rounded-xl border border-border px-4 text-sm font-semibold transition hover:bg-muted"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={confirmMapPickedDestination}
+                    disabled={!mapPickedDestination}
+                    className="min-h-10 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Use this destination
+                  </button>
+                </div>
+              </footer>
+            </section>
+          </div>
+        );
+      })()}
     </main>
   );
 }
