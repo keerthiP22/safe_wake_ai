@@ -2787,6 +2787,18 @@ export default function Home() {
                 </div>
               )}
             </div>
+            {response.route_ranking && (
+              <p className="text-xs text-muted-foreground">
+                Comparison weights: {Math.round(response.route_ranking.weights.infrastructure * 100)}% infrastructure
+                {response.route_ranking.weights.lighting > 0
+                  ? ` · ${Math.round(response.route_ranking.weights.lighting * 100)}% lighting`
+                  : ""}
+                {" "}· {Math.round(response.route_ranking.weights.distance * 100)}% distance.
+                {response.route_ranking.ranking_status !== "available"
+                  ? " Scores withheld because required route evidence is incomplete."
+                  : ""}
+              </p>
+            )}
 
             {response.algorithm_comparison && (
               <div className="rounded-2xl border border-border bg-card p-4">
@@ -2945,7 +2957,13 @@ export default function Home() {
                                 </div>
                                 <div>
                                   <p className="font-bold">
-                                    {recommended ? "Recommended route" : route.algorithm ? `${route.algorithm === "mps1999" ? "MPS 1999" : "Yen"} · candidate ${route.algorithm_rank ?? "—"}` : `Route ${route.rank ?? ""}`}
+                                     {recommended
+                                       ? route.route_rank_status === "scored"
+                                         ? "Top-ranked by selected preference"
+                                         : "Shortest available candidate · score unavailable"
+                                       : route.algorithm
+                                         ? `${route.algorithm === "mps1999" ? "MPS 1999" : "Yen"} · candidate ${route.algorithm_rank ?? "—"}`
+                                         : `Route ${route.rank ?? ""}`}
                                   </p>
                                   <p className="mt-1 text-sm text-muted-foreground">{classification ?? suitabilityLabel(score)}</p>
                                 </div>
