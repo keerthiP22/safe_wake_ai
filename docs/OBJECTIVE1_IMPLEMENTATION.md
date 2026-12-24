@@ -95,15 +95,17 @@ python -m data_pipeline.prepare_data \
   --run-id bengaluru-expanded-v2
 ```
 
-The output includes:
+By default, outputs are isolated under `data/processed/<run-id>/cleaned/`:
 
-- `data/cleaned_bengaluru_pedestrian_roads.csv`
-- `data/cleaned_bengaluru_crossings.csv`
-- `data/cleaned_bengaluru_lit_features.csv`
-- `data/cleaned_bengaluru_street_lamps.csv`
-- `data/cleaned_bengaluru_buildings.csv`
-- `data/cleaned_bengaluru_establishments.csv`
-- `data/processed/objective1_data_quality_report.json`
+- `data/processed/bengaluru-expanded-v2/cleaned/cleaned_bengaluru_pedestrian_roads.csv`
+- `data/processed/bengaluru-expanded-v2/cleaned/cleaned_bengaluru_crossings.csv`
+- `data/processed/bengaluru-expanded-v2/cleaned/cleaned_bengaluru_lit_features.csv`
+- `data/processed/bengaluru-expanded-v2/cleaned/cleaned_bengaluru_street_lamps.csv`
+- `data/processed/bengaluru-expanded-v2/cleaned/cleaned_bengaluru_buildings.csv`
+- `data/processed/bengaluru-expanded-v2/cleaned/cleaned_bengaluru_establishments.csv`
+- `data/processed/bengaluru-expanded-v2/objective1_data_quality_report.json`
+
+This default is intentional: it does **not** overwrite the legacy `data/cleaned_bengaluru_*.csv` files that the current Objective 2 training pipeline reads. Supply `--output-directory` and `--report` only when you intentionally choose a different destination.
 
 Cleaning preserves OSM identity, element type, original tag JSON, geometry and geometry type. Geometry remains in EPSG:4326. Points, lines and polygons are retained as their original geometry types; building footprints, crossing ways and lit polygons are not collapsed into centroids. Crossing and lamp point coordinates are additionally provided for compatibility with the current training pipeline.
 
@@ -117,7 +119,9 @@ Build the SQLite index after preprocessing:
 
 ```bash
 python -m data_pipeline.build_spatial_index \
+  --data-directory data/processed/bengaluru-expanded-v2/cleaned \
   --collection-manifest data/raw/osm/bengaluru-expanded-v2/collection_metadata.json \
+  --quality-report data/processed/bengaluru-expanded-v2/objective1_data_quality_report.json \
   --output data/offline/bengaluru_context_bengaluru-expanded-v2.sqlite
 ```
 
