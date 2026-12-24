@@ -52,6 +52,31 @@ ESTABLISHMENT_TAG_FIELDS = (
     "amenity", "healthcare", "shop", "tourism", "leisure", "name",
     "brand", "operator", "opening_hours", "building",
 )
+SOURCE_METADATA_FIELDS = ("version", "timestamp", "changeset", "uid", "user")
+BASE_COLUMNS = (
+    "osm_id", "element_type", "geometry_type", "geometry",
+    "original_tags_json", "source_osm_metadata_json",
+    "source_tile_id", "source_query_hash",
+)
+CATEGORY_COLUMNS = {
+    "pedestrian_roads": BASE_COLUMNS + (
+        "road_type", "foot_access", "access", "access_foot", "sidewalk",
+        "sidewalk_both", "sidewalk_left", "sidewalk_right", "lit", "surface",
+        "width", "service", "oneway", "oneway_foot", "foot_forward",
+        "foot_backward", "bridge", "tunnel",
+    ),
+    "crossings": BASE_COLUMNS + (
+        "crossing_type", "highway", "signals", "markings", "crossing_island",
+        "kerb", "tactile_paving", "longitude", "latitude",
+    ),
+    "street_lamps": BASE_COLUMNS + (
+        "lamp_type", "man_made", "highway", "light_method", "support",
+        "height", "longitude", "latitude",
+    ),
+    "lit_features": BASE_COLUMNS + LIT_TAG_FIELDS,
+    "buildings": BASE_COLUMNS + BUILDING_TAG_FIELDS,
+    "establishments": BASE_COLUMNS + ("primary_category", "subcategory") + ESTABLISHMENT_TAG_FIELDS,
+}
 
 
 def _normal_scalar(value: Any) -> Any:
@@ -160,7 +185,7 @@ def _record_from_raw(
     tags = {
         str(key): _normal_scalar(value)
         for key, value in properties.items()
-        if key not in {"element", "id", "osm_type", "type", "geometry"}
+        if key not in {"element", "id", "osm_type", "type", "geometry", *SOURCE_METADATA_FIELDS}
         and _normal_scalar(value) is not None
     }
     geometry = _geometry_from_geojson(raw_record["geometry"])
@@ -172,6 +197,7 @@ def _record_from_raw(
         "geometry": geometry,
         "geometry_type": geometry.geom_type,
         "tags": tags,
+        "source_osm_metadata": {key: _normal_scalar(properties.get(key)) for key in SOURCE_METADATA_FIELDS if properties.get(key) is not None},
         "source_tile_id": raw_record.get("tile_id"),
         "source_query_hash": raw_record.get("query_hash"),
     }
@@ -189,6 +215,7 @@ def _base_record(record: dict[str, Any]) -> dict[str, Any]:
         "geometry_type": record["geometry_type"],
         "geometry": json.dumps(geometry.__geo_interface__, ensure_ascii=False, separators=(",", ":")),
         "original_tags_json": json.dumps(record["tags"], ensure_ascii=False, sort_keys=True),
+        "source_osm_metadata_json": json.dumps(record["source_osm_metadata"], ensure_ascii=False, sort_keys=True),
         "source_tile_id": record["source_tile_id"],
         "source_query_hash": record["source_query_hash"],
     }
@@ -363,7 +390,7 @@ def prepare(
             records[key] = record
 
         rows = [_build_category_row(record) for record in records.values()]
-        frame = pd.DataFrame(rows)
+        frame = pd.DataFrame(rows, columns=CATEGORY_COLUMNS[category])
         target = output_directory.expanduser().resolve() / filename
         _atomic_csv(frame, target)
         outputs[category] = frame
