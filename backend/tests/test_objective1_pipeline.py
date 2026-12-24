@@ -72,6 +72,53 @@ class Objective1CollectionTests(unittest.TestCase):
                 query_again.assert_not_called()
             self.assertEqual(resumed["successful_queries"][0]["status"], "resumed")
 
+
+    def test_targeted_retry_preserves_previous_category_coverage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            calls = []
+            def query(polygon, tags):
+                calls.append(tags)
+                if tags == {"highway": True}:
+                    return self._roads_gdf()
+                return self._roads_gdf()
+
+            with patch(
+                "data_pipeline.collect_osm.ox.features.features_from_polygon",
+                side_effect=query,
+            ):
+                collect(
+                    output_directory=Path(directory),
+                    run_id="retry-run",
+                    study_polygon=box(77.600, 12.970, 77.610, 12.980),
+                    selected_categories=["pedestrian_roads"],
+                    tile_size_m=50_000,
+                    retry_delay_seconds=0,
+                )
+
+            calls.clear()
+            with patch(
+                "data_pipeline.collect_osm.ox.features.features_from_polygon",
+                side_effect=query,
+            ):
+                resumed = collect(
+                    output_directory=Path(directory),
+                    run_id="retry-run",
+                    study_polygon=box(77.600, 12.970, 77.610, 12.980),
+                    selected_categories=["crossings"],
+                    tile_size_m=50_000,
+                    retry_delay_seconds=0,
+                )
+
+            self.assertEqual(
+                set(resumed["query_definitions"]),
+                {"pedestrian_roads", "crossings"},
+            )
+            self.assertEqual(
+                [item["category"] for item in resumed["successful_queries"]],
+                ["pedestrian_roads", "crossings"],
+            )
+            self.assertTrue(resumed["query_completion"]["all_categories_complete"])
+
     def test_successful_empty_query_is_coverage_not_a_failure(self):
         with tempfile.TemporaryDirectory() as directory:
             with patch(
