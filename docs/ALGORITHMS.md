@@ -30,6 +30,25 @@ The offline route response reports:
 - Navigation eligibility and rejection reason.
 - Infrastructure suitability status when complete local data exists.
 
+## Normal and Night route preferences
+
+Route ranking is shared by online ORS alternatives and offline graph candidates when the required route evidence is available.
+
+- **Normal:** 80% mapped infrastructure-suitability model score + 20% relative distance score.
+- **Night:** 65% mapped infrastructure-suitability model score + 20% mapped lighting-evidence score + 15% relative distance score.
+
+Distance is min-max normalized across candidates that have all evidence required by the selected mode. If evidence is missing, the candidate remains visible but is not assigned a fabricated score. In Night mode, candidates without a valid lighting feature score are not ranked.
+
+The Random Forest already receives lighting as one of its input features. Night mode deliberately gives mapped lighting an additional direct weight to express a stronger preference; this is a preference heuristic with overlapping evidence, not an independent safety measurement. Lighting evidence comes from mapped street lamps and explicit OSM lighting tags. It cannot confirm that a lamp works, that lighting is switched on, or that a street is safe after dark.
+
+## Establishment distribution
+
+Route feature enrichment also counts unique named OSM elements tagged as amenity, healthcare, shop, tourism or leisure within the configured route corridor. Each OSM element is counted once using a deterministic primary-tag precedence. These counts are descriptive context only: OSM tags do not establish opening hours, occupancy, actual pedestrian activity or safety. A zero count means no named matching features were mapped in the returned corridor data, not that no businesses or services exist.
+
+The online corridor query reports its buffer distance. The current offline SQLite coverage contract does not include a verified establishments category, so offline establishment counts are explicitly marked unavailable rather than treated as zero.
+
 ## Interpretation
 
-Do not compare Yen and MPS by treating their path constraints as identical. Compare their output semantics, execution time and candidate sets transparently. The offline recommendation is currently the shortest navigation-eligible returned candidate; the infrastructure suitability score is an additional descriptive estimate, not a proof of safety or the sole selection rule.
+Do not compare Yen and MPS by treating their path constraints as identical. Compare their output semantics, execution time and candidate sets transparently. When route scores are available, both modes rank only navigation-eligible candidates with complete evidence for the selected preference. When scores are unavailable, the system reports that limitation and retains the raw candidates; it must not imply that shortest distance alone is the safest route.
+
+All composite scores describe relative mapped infrastructure preferences. The Random Forest was trained against heuristic pseudo-labels and has not been validated against ground-truth pedestrian safety outcomes. SafeWalk does not infer crime risk, street activity, working lamps or real-world safety from these scores.
