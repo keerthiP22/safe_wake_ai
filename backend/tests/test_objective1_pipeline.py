@@ -333,6 +333,71 @@ class Objective1ConfigurationTests(unittest.TestCase):
 
 
 class Objective1CheckpointIntegrityTests(unittest.TestCase):
+
+    def test_default_preprocessing_output_does_not_overwrite_objective2_cleaned_csvs(self):
+        import os
+
+        previous_directory = Path.cwd()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            os.chdir(root)
+            try:
+                run_id = "isolated-output-run"
+                run_root = root / "data" / "raw" / "osm" / run_id
+                raw_feature_path = run_root / "raw" / "pedestrian_roads" / "tile-1.geojson"
+                feature = {
+                    "type": "Feature",
+                    "properties": {
+                        "element": "way",
+                        "id": 901,
+                        "highway": "footway",
+                        "foot": "yes",
+                    },
+                    "geometry": mapping(LineString([(77.600, 12.970), (77.601, 12.970)])),
+                }
+                self._write_feature_file(raw_feature_path, [feature])
+                manifest = {
+                    "run_id": run_id,
+                    "collection_timestamp_utc": "2026-12-24T00:00:00+00:00",
+                    "study_area_bounds_wsen": [77.6, 12.97, 77.61, 12.98],
+                    "query_definitions": {"pedestrian_roads": {"tags_union": {"highway": True}}},
+                    "successful_queries": [{
+                        "tile_id": "tile-1",
+                        "category": "pedestrian_roads",
+                        "status": "downloaded",
+                        "feature_file": "raw/pedestrian_roads/tile-1.geojson",
+                        "query_hash": "roads-query-hash",
+                        "feature_file_sha256": sha256_file(raw_feature_path),
+                    }],
+                    "failed_or_incomplete_queries": [],
+                    "query_completion": {"all_categories_complete": True},
+                }
+                (run_root / "collection_metadata.json").write_text(
+                    json.dumps(manifest), encoding="utf-8"
+                )
+
+                legacy_file = root / "data" / "cleaned_bengaluru_pedestrian_roads.csv"
+                legacy_file.parent.mkdir(parents=True, exist_ok=True)
+                legacy_file.write_text("legacy_objective2_input\\nkeep-me\\n", encoding="utf-8")
+
+                report = prepare(raw_root=Path("data/raw/osm"), run_id=run_id)
+
+                expected_output = (
+                    root / "data" / "processed" / run_id / "cleaned"
+                    / "cleaned_bengaluru_pedestrian_roads.csv"
+                )
+                expected_report = (
+                    root / "data" / "processed" / run_id
+                    / "objective1_data_quality_report.json"
+                )
+                self.assertTrue(expected_output.is_file())
+                self.assertTrue(expected_report.is_file())
+                self.assertEqual(legacy_file.read_text(encoding="utf-8"), "legacy_objective2_input\\nkeep-me\\n")
+                self.assertEqual(report["output_directory"], str(expected_output.parent.resolve()))
+                self.assertEqual(report["quality_report_path"], str(expected_report.resolve()))
+            finally:
+                os.chdir(previous_directory)
+
     def test_preprocessing_rejects_changed_raw_checkpoint(self):
         from data_pipeline.prepare_data import _iter_raw_records
 
