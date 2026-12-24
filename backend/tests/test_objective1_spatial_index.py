@@ -305,6 +305,15 @@ class Objective1SpatialIndexTests(unittest.TestCase):
             )
             self.assertEqual(result["invalid_required_category_rows"], 1)
             self.assertFalse(result["context_coverage_complete"])
+            context = query_local_osm_context(
+                {
+                    "type": "LineString",
+                    "coordinates": [[77.600, 12.970], [77.610, 12.970]],
+                },
+                database_path=root / "context.sqlite",
+            )
+            self.assertFalse(context["complete_coverage"])
+            self.assertIn(context["coverage_status"], {"incomplete", "unknown"})
 
     def test_builder_refuses_unresolved_required_queries_by_default(self):
         with tempfile.TemporaryDirectory() as directory:
