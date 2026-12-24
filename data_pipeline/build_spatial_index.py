@@ -320,7 +320,9 @@ def build_index(
     inserted_total = 0
     invalid_total = 0
     invalid_required_total = 0
+    invalid_objective1_total = 0
     missing_required_datasets: list[str] = []
+    missing_context_datasets: list[str] = []
     try:
         connection = sqlite3.connect(temporary_path)
         try:
@@ -381,12 +383,14 @@ def build_index(
             for category, (filename, source_category) in CATEGORY_INPUTS.items():
                 path = data_directory / filename
                 if not path.is_file():
-                    if category in REQUIRED_CONTEXT_CATEGORIES:
+                    if category in REQUIRED_OBJECTIVE1_SOURCE_CATEGORIES:
                         missing_required_datasets.append(filename)
-                        if not allow_incomplete_coverage:
-                            raise FileNotFoundError(
-                                f"Required cleaned OSM dataset is missing: {path}"
-                            )
+                    if category in REQUIRED_CONTEXT_CATEGORIES:
+                        missing_context_datasets.append(filename)
+                    if category in REQUIRED_OBJECTIVE1_SOURCE_CATEGORIES and not allow_incomplete_coverage:
+                        raise FileNotFoundError(
+                            f"Required Objective 1 cleaned OSM dataset is missing: {path}"
+                        )
                     continue
 
                 frame = pd.read_csv(path)
@@ -457,6 +461,8 @@ def build_index(
                     except (ValueError, TypeError, KeyError, json.JSONDecodeError):
                         invalid += 1
                 invalid_total += invalid
+                if category in REQUIRED_OBJECTIVE1_SOURCE_CATEGORIES:
+                    invalid_objective1_total += invalid
                 if category in REQUIRED_CONTEXT_CATEGORIES:
                     invalid_required_total += invalid
                 inserted_total += inserted
@@ -487,9 +493,9 @@ def build_index(
 
             # The source index must not silently claim full corridor coverage
             # after dropping malformed geometry/identity rows from a core category.
-            if invalid_required_total and not allow_incomplete_coverage:
+            if invalid_objective1_total and not allow_incomplete_coverage:
                 raise ValueError(
-                    f"{invalid_required_total} invalid rows were found in required route-context "
+                    f"{invalid_objective1_total} invalid rows were found across required Objective 1 "
                     "datasets. Repair/rebuild the cleaned data or explicitly use "
                     "--allow-incomplete-coverage."
                 )
@@ -505,7 +511,11 @@ def build_index(
                 "crs": "EPSG:4326",
                 "collection_metadata": context_manifest,
                 "collection_metadata_full": collection,
-                "objective1_data_collection_complete": data_collection_complete,
+                "objective1_data_collection_complete": (
+                    data_collection_complete
+                    and not missing_required_datasets
+                    and invalid_objective1_total == 0
+                ),
                 "objective1_completed_tile_category_queries": completed_source_queries,
                 "objective1_expected_tile_category_queries": expected_source_queries,
                 "collection_metadata_sha256": collection_hash,
@@ -584,11 +594,17 @@ def build_index(
         "context_coverage_complete": (
             context_manifest.get("query_completion", {}).get("all_categories_complete", False)
             and invalid_required_total == 0
-            and not missing_required_datasets
+            and not missing_context_datasets
         ),
         "invalid_required_category_rows": invalid_required_total,
         "missing_required_datasets": missing_required_datasets,
-        "data_collection_complete": data_collection_complete,
+        "missing_context_datasets": missing_context_datasets,
+        "data_collection_complete": (
+            data_collection_complete
+            and not missing_required_datasets
+            and invalid_objective1_total == 0
+        ),
+        "invalid_objective1_rows": invalid_objective1_total,
         "completed_tile_category_queries": completed_source_queries,
         "expected_tile_category_queries": expected_source_queries,
         "build_duration_seconds": round(duration, 3),
