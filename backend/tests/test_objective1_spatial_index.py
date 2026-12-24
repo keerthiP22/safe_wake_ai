@@ -223,7 +223,10 @@ class Objective1SpatialIndexTests(unittest.TestCase):
             manifest_path = root / "collection_manifest.json"
             self._manifest(manifest_path)
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            manifest["successful_queries"].append(dict(manifest["successful_queries"][0]))
+            manifest["successful_queries"].append(next(
+                dict(item) for item in manifest["successful_queries"]
+                if item["category"] == "buildings"
+            ))
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
             result = build_index(
