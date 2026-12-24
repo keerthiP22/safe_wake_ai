@@ -6,6 +6,7 @@ on:
       - main
       - safewalk-completion
       - chatgpt/objective4-assistance-backend
+      - chatgpt/objective3-route-completion
   pull_request:
     branches:
       - main
