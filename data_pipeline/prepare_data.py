@@ -331,7 +331,7 @@ def _audit_category(frame: pd.DataFrame, geometry_column: str = "geometry") -> d
             except (ValueError, TypeError, json.JSONDecodeError):
                 invalid_rows += 1
     for column in frame.columns:
-        if column in {"osm_id", "element_type", "geometry", "geometry_type", "source_tile_id", "source_query_hash", "original_tags_json"}:
+        if column in {"osm_id", "element_type", "geometry", "geometry_type", "source_tile_id", "source_query_hash", "original_tags_json", "source_osm_metadata_json"}:
             continue
         if frame[column].isna().any():
             missing_tags[column] = int(frame[column].isna().sum())
