@@ -84,7 +84,7 @@ python -m data_pipeline.collect_osm \
   --timeout 240
 ```
 
-A partial-category run is useful for debugging but is not a complete Objective 1 collection. The SQLite route-context builder requires all four core infrastructure categories to be defined and complete before it will claim full context coverage.
+A partial-category run is useful for debugging but is not a complete Objective 1 collection. The SQLite index builder requires all six Objective 1 categories to be defined and every tile/category pair to have exactly one successful or completed-empty result before it will mark the full Objective 1 collection complete. Its route-context coverage verdict is a separate, narrower check over the four core infrastructure categories (roads, crossings, lamps and lit features).
 
 ## Preprocessing and cleaning
 
@@ -130,7 +130,7 @@ The index is created atomically and contains:
 
 The index is validated with `PRAGMA integrity_check` and bidirectional feature-table/R-tree consistency checks. It preserves geometry types and full geometry. The existing route-context provider opens the index read-only and performs exact geometry filtering after R-tree candidate lookup.
 
-The provider's current completeness contract requires the four core categories: roads, crossings, street lamps and lit features. Buildings and establishments are retained in the database for future contextual queries but do not substitute for any of those four categories. The default builder refuses missing/unresolved required tile-category queries. It also fails closed on invalid core-category geometries instead of silently publishing a database that claims complete context coverage. An explicitly incomplete build can be produced with `--allow-incomplete-coverage`; the stored manifest then reports incomplete coverage and the route provider must withhold complete-context scoring.
+The full Objective 1 index release gate requires all six source categories: pedestrian roads, crossings, lit features, street lamps, buildings and establishments. The default builder refuses missing or duplicate tile/category outcomes, unresolved queries, missing cleaned files, and invalid rows in any of those six datasets. It records both the full Objective 1 collection verdict and a separate route-context verdict. The route-context completeness contract remains the four core categories: roads, crossings, street lamps and lit features. Missing buildings/establishments make Objective 1 incomplete but do not, by themselves, invalidate otherwise complete route-infrastructure coverage. Missing/invalid data in one of the four core categories makes route-context coverage incomplete. An explicitly incomplete build can be produced with `--allow-incomplete-coverage`; the database records those separate states, and the route provider withholds complete-context scoring whenever core context coverage is incomplete.
 
 Once the new database is validated, configure it explicitly:
 
@@ -150,4 +150,4 @@ Do not overwrite the existing December database until the new file's source mani
 6. Validate the new database against multiple actual Bengaluru route corridors. An R-tree and schema test alone do not prove citywide coverage.
 7. Rebuild the 13-feature training dataset from the approved cleaned outputs only after the new data is validated. Keep the existing `training_per_road_v1` feature contract unless a separate change proves training/inference parity.
 
-Objective 1 should be marked complete only after a real run has completed all required tile/category queries, the quality report has no unexplained invalid or dropped rows, the SQLite index passes integrity checks, and its route-corridor coverage has been checked on real Bengaluru routes. The scripts and fixture tests establish a reproducible implementation; they do not mean that a fresh live Overpass collection has already been executed.
+Objective 1 should be marked complete only after a real run has completed every tile/category query across all six source categories, the quality report has no unexplained invalid or dropped rows, the SQLite index passes integrity and R-tree consistency checks, and its route-corridor coverage has been checked on real Bengaluru routes. The scripts and fixture tests establish a reproducible implementation; they do not mean that a fresh live Overpass collection has already been executed.
