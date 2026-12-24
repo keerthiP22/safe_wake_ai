@@ -122,6 +122,44 @@ def _read_collection_manifest(path: Path) -> dict[str, Any]:
     return payload
 
 
+
+def _collection_scope_complete(collection: dict[str, Any], categories: tuple[str, ...]) -> tuple[bool, int, int]:
+    """Verify one successful outcome per tile/category pair, including empty results."""
+    tiles = collection.get("tiles")
+    definitions = collection.get("query_definitions")
+    successes = collection.get("successful_queries")
+    unresolved = collection.get("failed_or_incomplete_queries")
+    if not isinstance(tiles, list) or not tiles:
+        return False, 0, 0
+    if not isinstance(definitions, dict) or not set(categories).issubset(definitions):
+        return False, 0, len(tiles) * len(categories)
+    expected = {
+        (str(tile.get("tile_id")), category)
+        for tile in tiles
+        if isinstance(tile, dict) and tile.get("tile_id") is not None
+        for category in categories
+    }
+    successful_statuses = {"downloaded", "resumed", "empty", "resumed_empty", "success", "ok", "complete", "completed", "valid_empty"}
+    successful_pairs = {
+        (str(item.get("tile_id")), str(item.get("category")))
+        for item in (successes if isinstance(successes, list) else [])
+        if isinstance(item, dict)
+        and item.get("tile_id") is not None
+        and item.get("category") in categories
+        and str(item.get("status") or "").strip().lower() in successful_statuses
+    }
+    unresolved_items = unresolved if isinstance(unresolved, list) else [unresolved]
+    has_unresolved = any(
+        not isinstance(item, dict)
+        or item.get("tile_id") is None
+        or item.get("category") not in categories
+        or (str(item.get("tile_id")), str(item.get("category"))) in expected
+        for item in unresolved_items
+    )
+    completed = len(expected & successful_pairs)
+    return bool(expected) and expected.issubset(successful_pairs) and not has_unresolved, completed, len(expected)
+
+
 def _context_coverage_manifest(collection: dict[str, Any]) -> dict[str, Any]:
     """Keep only categories the current route-context adapter evaluates.
 
@@ -151,8 +189,10 @@ def _context_coverage_manifest(collection: dict[str, Any]) -> dict[str, Any]:
         item for item in unresolved
         if isinstance(item, dict) and item.get("category") in required_aliases
     ]
-    expected_required = len(collection.get("tiles", [])) * len(required_aliases)
-    completed_required = len(retained_successful)
+    complete, completed_required, expected_required = _collection_scope_complete(
+        collection,
+        tuple(required_aliases),
+    )
     return {
         **collection,
         "query_definitions": retained_definitions,
@@ -161,15 +201,8 @@ def _context_coverage_manifest(collection: dict[str, Any]) -> dict[str, Any]:
         "query_completion": {
             "expected_tile_category_queries": expected_required,
             "completed_tile_category_queries": completed_required,
-            "all_categories_complete": (
-                set(retained_definitions) == set(required_aliases)
-                and completed_required == expected_required
-                and not retained_unresolved
-            ),
-            "all_tiles_covered": (
-                completed_required == expected_required
-                and not retained_unresolved
-            ),
+            "all_categories_complete": complete,
+            "all_tiles_covered": complete,
         },
     }
 
@@ -201,10 +234,9 @@ def build_index(
             "Collection manifest does not define required context categories: "
             + ", ".join(required_missing)
         )
-    data_collection_complete = bool(
-        collection.get("query_completion", {}).get("all_categories_complete")
-        and not collection.get("failed_or_incomplete_queries", [])
-        and set(REQUIRED_OBJECTIVE1_SOURCE_CATEGORIES).issubset(collection.get("query_definitions", {}))
+    data_collection_complete, completed_source_queries, expected_source_queries = _collection_scope_complete(
+        collection,
+        REQUIRED_OBJECTIVE1_SOURCE_CATEGORIES,
     )
     if not data_collection_complete and not allow_incomplete_coverage:
         raise ValueError(
@@ -397,6 +429,8 @@ def build_index(
                 "collection_metadata": context_manifest,
                 "collection_metadata_full": collection,
                 "objective1_data_collection_complete": data_collection_complete,
+                "objective1_completed_tile_category_queries": completed_source_queries,
+                "objective1_expected_tile_category_queries": expected_source_queries,
                 "collection_metadata_sha256": collection_hash,
                 "collection_provenance": {
                     "run_id": collection.get("run_id"),
@@ -472,6 +506,8 @@ def build_index(
         "collection_manifest_sha256": sha256_file(collection_manifest_path),
         "context_coverage_complete": context_manifest.get("query_completion", {}).get("all_categories_complete", False),
         "data_collection_complete": data_collection_complete,
+        "completed_tile_category_queries": completed_source_queries,
+        "expected_tile_category_queries": expected_source_queries,
         "build_duration_seconds": round(duration, 3),
         "sqlite_page_count": int(page_count),
         "sqlite_page_size_bytes": int(page_size),
