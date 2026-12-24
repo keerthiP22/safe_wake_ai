@@ -172,7 +172,8 @@ def score_and_rank_routes(
                 else "Ranked using mapped infrastructure suitability and relative distance. "
                 "This is a preference score, not a guarantee of safety."
             ),
-            "score_semantics": "relative_mapped_infrastructure_preference_not_real_world_safety",
+            "score_semantics": "pseudo_label_infrastructure_suitability",
+            "ranking_semantics": "relative_mapped_infrastructure_preference_not_real_world_safety",
             "ranking_method": dict(weights),
         }
 
