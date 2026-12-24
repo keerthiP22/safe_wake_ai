@@ -7,6 +7,7 @@ on:
       - chatgpt/objective4-assistance-backend
       - chatgpt/objective3-route-completion
       - chatgpt/objective1-data-pipeline
+      - chatgpt/destination-map-picker
   pull_request:
     branches:
       - main
