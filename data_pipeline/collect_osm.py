@@ -158,7 +158,7 @@ def _tile_grid(
     return tiles
 
 
-def _query_hash(category: str, tags: dict[str, Any], tile: dict[str, Any]) -> str:
+def _query_hash(category: str, tags: dict[str, Any], tile: dict[str, Any], *, osmnx_version: str, endpoint: str | None) -> str:
     payload = {
         "pipeline_version": PIPELINE_VERSION,
         "category": category,
@@ -167,6 +167,8 @@ def _query_hash(category: str, tags: dict[str, Any], tile: dict[str, Any]) -> st
         "boundary": tile["boundary"],
         "crs": STUDY_AREA_CRS,
         "query_method": "osmnx.features.features_from_polygon",
+        "osmnx_version": osmnx_version,
+        "overpass_endpoint": endpoint,
     }
     return sha256_bytes(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8"))
 
@@ -238,7 +240,7 @@ def collect(
     if not study_polygon.is_valid or study_polygon.is_empty:
         raise ValueError("Study area must be a valid non-empty polygon.")
 
-    categories = selected_categories or list(QUERY_DEFINITIONS)
+    categories = list(selected_categories or QUERY_DEFINITIONS.keys())
     unknown = sorted(set(categories) - set(QUERY_DEFINITIONS))
     if unknown:
         raise ValueError("Unknown OSM categories: " + ", ".join(unknown))
@@ -255,6 +257,18 @@ def collect(
 
     tiles = _tile_grid(study_polygon, tile_size_m=tile_size_m)
     osmnx_version = str(getattr(ox, "__version__", "unknown"))
+    requested_endpoint = overpass_endpoint or getattr(ox.settings, "overpass_endpoint", None)
+    # A targeted retry on an existing run must preserve the rest of that run's
+    # category scope. Existing category checkpoints will be reused, while the
+    # selected category is retried if it is still unresolved.
+    same_previous_study = (
+        previous.get("study_area_bounds_wsen") == list(study_polygon.bounds)
+        and previous.get("tile_size_m") == tile_size_m
+        and previous.get("pipeline_version") == PIPELINE_VERSION
+    )
+    if resume and same_previous_study:
+        previous_categories = list((previous.get("query_definitions") or {}).keys())
+        categories = list(dict.fromkeys([*previous_categories, *categories]))
     started_at = previous.get("collection_started_at_utc") or utc_now()
     successful_queries: list[dict[str, Any]] = []
     failed_queries = list(previous.get("failed_queries", []))
@@ -291,7 +305,7 @@ def collect(
             "attempts": attempts,
             "retry_delay_s": retry_delay_seconds,
             "timeout_seconds": timeout_seconds,
-            "overpass_endpoint": overpass_endpoint or getattr(ox.settings, "overpass_endpoint", None),
+            "overpass_endpoint": requested_endpoint,
             "osmnx_version": osmnx_version,
         },
         "filtering_rules": {
@@ -311,7 +325,7 @@ def collect(
         boundary = Polygon(tile["boundary"]["coordinates"][0])
         for category in categories:
             tags = QUERY_DEFINITIONS[category]
-            query_hash = _query_hash(category, tags, tile)
+            query_hash = _query_hash(category, tags, tile, osmnx_version=osmnx_version, endpoint=requested_endpoint)
             feature_path = raw_feature_root / category / f"{tile['tile_id']}.geojson"
             checkpoint_path = raw_feature_root / category / f"{tile['tile_id']}.checkpoint.json"
             if resume:
