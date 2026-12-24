@@ -355,7 +355,11 @@ class Objective1CheckpointIntegrityTests(unittest.TestCase):
                     },
                     "geometry": mapping(LineString([(77.600, 12.970), (77.601, 12.970)])),
                 }
-                self._write_feature_file(raw_feature_path, [feature])
+                raw_feature_path.parent.mkdir(parents=True, exist_ok=True)
+                raw_feature_path.write_text(
+                    json.dumps({"type": "FeatureCollection", "features": [feature]}),
+                    encoding="utf-8",
+                )
                 manifest = {
                     "run_id": run_id,
                     "collection_timestamp_utc": "2026-12-24T00:00:00+00:00",
