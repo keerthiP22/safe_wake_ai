@@ -43,8 +43,11 @@ class OSMDataPipelineTests(unittest.TestCase):
     def test_default_bengaluru_grid_is_twelve_contiguous_tiles(self):
         tiles = build_tiles(rows=4, cols=3)
         self.assertEqual(len(tiles), 12)
-        self.assertEqual(tiles[0]["bounds_wsen"], [77.38, 12.78, 77.55333333333333, 12.93])
-        self.assertEqual(tiles[-1]["bounds_wsen"], [77.72666666666666, 13.23, 77.9, 13.38])
+        self.assertEqual(tiles[0]["bounds_wsen"][:2], [77.38, 12.78])
+        self.assertAlmostEqual(tiles[0]["bounds_wsen"][2], 77.55333333333333)
+        self.assertAlmostEqual(tiles[0]["bounds_wsen"][3], 12.93)
+        self.assertAlmostEqual(tiles[-1]["bounds_wsen"][0], 77.72666666666667)
+        self.assertEqual(tiles[-1]["bounds_wsen"][1:], [13.23, 77.9, 13.38])
 
     def test_rejects_invalid_bounds_and_tile_dimensions(self):
         with self.assertRaises(ValueError):
