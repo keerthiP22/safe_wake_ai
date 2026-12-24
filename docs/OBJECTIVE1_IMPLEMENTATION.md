@@ -1,0 +1,153 @@
+# Objective 1 — OSM Data Collection and Preprocessing
+
+## Official objective
+
+Collect and preprocess OpenStreetMap data for urban walking routes, including pedestrian paths, sidewalks, crossings, road characteristics, lighting-related attributes and relevant building information.
+
+## Pipeline architecture
+
+The maintained implementation is in `data_pipeline/`:
+
+| Stage | Entry point | Output |
+|---|---|---|
+| Collection | `python -m data_pipeline.collect_osm` | Raw, tiled GeoJSON and per-query checkpoints |
+| Preprocessing | `python -m data_pipeline.prepare_data` | Cleaned category CSVs and data-quality report |
+| Spatial indexing | `python -m data_pipeline.build_spatial_index` | SQLite feature table, WKB geometries, R-tree and provenance metadata |
+
+The pipeline uses the same Bengaluru study-area bounds already used by the project: west 77.38, south 12.78, east 77.90, north 13.38 (EPSG:4326). The default tile size is 20 km in UTM zone 43N. Every tile is clipped to the study polygon before querying.
+
+## Categories and OSM query definitions
+
+The collector queries six categories:
+
+| Category | OSM tag query | Purpose |
+|---|---|---|
+| Pedestrian roads | `highway=*` | Pedestrian-access roads and paths plus road attributes |
+| Crossings | `highway=crossing` OR `crossing=*` | Crossing locations and mapped crossing attributes |
+| Lit features | `lit=*` | Lighting-related mapped features |
+| Street lamps | `man_made=street_lamp` OR `highway=street_lamp` | Mapped street lamp locations |
+| Buildings | `building=*` | Building footprints and available building-use tags |
+| Establishments | `amenity=*`, `healthcare=*`, `shop=*`, `tourism=*` OR `leisure=*` | Named places and nearby urban context |
+
+Overpass tag dictionaries have union semantics: a feature matching any query arm can be returned. Features are identified by OSM element type and OSM numeric ID. A node, way and relation with the same numeric ID are different OSM elements and are not merged.
+
+## Reproducible collection
+
+From the repository root:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r backend/requirements.txt
+
+python -m data_pipeline.collect_osm \
+  --run-id bengaluru-expanded-v2
+```
+
+The collector writes:
+
+```text
+data/raw/osm/bengaluru-expanded-v2/
+  collection_metadata.json
+  raw/
+    pedestrian_roads/
+      r000_c000.geojson
+      r000_c000.checkpoint.json
+      ...
+    crossings/
+    lit_features/
+    street_lamps/
+    buildings/
+    establishments/
+```
+
+Each tile/category pair has a deterministic query hash. On a rerun, the collector reuses an existing checkpoint only when the query hash matches and the stored feature file's SHA-256 is unchanged. A changed query or altered raw file is fetched again.
+
+Transient errors are retried with exponential backoff. A provider response that OSMnx identifies as “no matching features” is recorded as a successfully completed empty result. A timeout, server error, malformed response or exhausted retry budget is recorded as unresolved. Empty is not treated as a failure, and a failure is never treated as evidence that a category was absent in that tile.
+
+The collection manifest records the study-area polygon, tile bounds, query definitions, query hashes, per-tile/category outcomes, feature counts, attempt records, timestamps, software version and unresolved queries. The query timestamp is when collection occurred. OSMnx feature queries do not expose the exact Overpass database snapshot timestamp; no snapshot timestamp is fabricated.
+
+Optional collection controls:
+
+```bash
+# Run one category while developing/debugging.
+python -m data_pipeline.collect_osm \
+  --run-id bengaluru-roads-only \
+  --category pedestrian_roads
+
+# Adjust tile size, retries, delay, timeout or Overpass endpoint.
+python -m data_pipeline.collect_osm \
+  --run-id bengaluru-expanded-v2 \
+  --tile-size-km 15 \
+  --attempts 4 \
+  --retry-delay 3 \
+  --timeout 240
+```
+
+A partial-category run is useful for debugging but is not a complete Objective 1 collection. The SQLite route-context builder requires all four core infrastructure categories to be defined and complete before it will claim full context coverage.
+
+## Preprocessing and cleaning
+
+After collection:
+
+```bash
+python -m data_pipeline.prepare_data \
+  --run-id bengaluru-expanded-v2
+```
+
+The output includes:
+
+- `data/cleaned_bengaluru_pedestrian_roads.csv`
+- `data/cleaned_bengaluru_crossings.csv`
+- `data/cleaned_bengaluru_lit_features.csv`
+- `data/cleaned_bengaluru_street_lamps.csv`
+- `data/cleaned_bengaluru_buildings.csv`
+- `data/cleaned_bengaluru_establishments.csv`
+- `data/processed/objective1_data_quality_report.json`
+
+Cleaning preserves OSM identity, element type, original tag JSON, geometry and geometry type. Geometry remains in EPSG:4326. Points, lines and polygons are retained as their original geometry types; building footprints, crossing ways and lit polygons are not collapsed into centroids. Crossing and lamp point coordinates are additionally provided for compatibility with the current training pipeline.
+
+Road features are passed through the shared `pedestrian_edge_decision` access policy. Explicit pedestrian restrictions and excluded road classes are recorded with rejection reasons. Missing attributes stay null. No default sidewalk, width, surface, lighting or crossing value is generated. Duplicate tile results are removed by `(element_type, OSM ID)`.
+
+The quality report records row counts, geometry type counts, invalid rows, feature bounds, missing-tag counts, duplicate removal counts, access-filter decisions, source run ID, collection time and output checksums.
+
+## SQLite spatial index
+
+Build the SQLite index after preprocessing:
+
+```bash
+python -m data_pipeline.build_spatial_index \
+  --collection-manifest data/raw/osm/bengaluru-expanded-v2/collection_metadata.json \
+  --output data/offline/bengaluru_context_bengaluru-expanded-v2.sqlite
+```
+
+The index is created atomically and contains:
+
+- `feature_records`: OSM category, element type, OSM ID, geometry type, WKB geometry, canonical tags, source attributes and bounds.
+- `feature_rtree`: R-tree bounding boxes keyed by feature ID.
+- `source_manifest`: per-category input/output counts, invalid row count, checksum, bounds and tag/geometry summaries.
+- `metadata`: schema version, CRS, collection manifest, source checksums and build environment.
+
+The index is validated with `PRAGMA integrity_check` and bidirectional feature-table/R-tree consistency checks. It preserves geometry types and full geometry. The existing route-context provider opens the index read-only and performs exact geometry filtering after R-tree candidate lookup.
+
+The provider's current completeness contract requires the four core categories: roads, crossings, street lamps and lit features. Buildings and establishments are retained in the database for future contextual queries but do not substitute for any of those four categories. An explicitly incomplete build can be produced with `--allow-incomplete-coverage`; the stored manifest then reports incomplete coverage and the route provider must withhold complete-context scoring.
+
+Once the new database is validated, configure it explicitly:
+
+```bash
+export SAFEWALK_CONTEXT_DB_PATH="$(pwd)/data/offline/bengaluru_context_bengaluru-expanded-v2.sqlite"
+```
+
+Do not overwrite the existing December database until the new file's source manifest, checksums, R-tree consistency, route-corridor coverage and downstream feature parity have been inspected.
+
+## Known limitations and release gate
+
+1. OpenStreetMap is volunteered and incomplete. An absent tag is unknown, not proof that an object or infrastructure feature is absent in the real world.
+2. The OSM feature query time is recorded; the exact upstream database snapshot time is not available from the OSMnx response currently used.
+3. Buildings and establishment tags are mapped context, not live occupancy, opening hours or foot traffic.
+4. The data is not proof that a street lamp is operational or that a footpath is usable at the time of travel.
+5. A successful collection requires every tile/category query to complete. Resolve failed queries and rerun before claiming a fully covered collection.
+6. Validate the new database against multiple actual Bengaluru route corridors. An R-tree and schema test alone do not prove citywide coverage.
+7. Rebuild the 13-feature training dataset from the approved cleaned outputs only after the new data is validated. Keep the existing `training_per_road_v1` feature contract unless a separate change proves training/inference parity.
+
+Objective 1 should be marked complete only after a real run has completed all required tile/category queries, the quality report has no unexplained invalid or dropped rows, the SQLite index passes integrity checks, and its route-corridor coverage has been checked on real Bengaluru routes. The scripts and fixture tests establish a reproducible implementation; they do not mean that a fresh live Overpass collection has already been executed.
