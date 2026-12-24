@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 import pandas as pd
-from shapely.geometry import LineString, Point, mapping
+from shapely.geometry import LineString, Point, Polygon, mapping
 
 from backend.local_osm_context import query_local_osm_context
 from data_pipeline.build_spatial_index import build_index
@@ -152,6 +152,89 @@ class Objective1SpatialIndexTests(unittest.TestCase):
             self.assertTrue(context["geometry_handling"]["full_geometry_retained"])
             self.assertTrue(context["provenance"]["source_manifest_present"])
 
+
+
+    def test_missing_building_dataset_keeps_route_context_scope_separate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_dir = root / "data"
+            data_dir.mkdir()
+            self._write_cleaned_data(data_dir)
+            (data_dir / "cleaned_bengaluru_buildings.csv").unlink()
+            manifest_path = root / "collection_manifest.json"
+            self._manifest(manifest_path)
+
+            result = build_index(
+                data_directory=data_dir,
+                collection_manifest_path=manifest_path,
+                output_path=root / "context.sqlite",
+                allow_incomplete_coverage=True,
+            )
+
+            self.assertFalse(result["data_collection_complete"])
+            self.assertTrue(result["context_coverage_complete"])
+            self.assertIn("cleaned_bengaluru_buildings.csv", result["missing_required_datasets"])
+            self.assertEqual(result["missing_context_datasets"], [])
+
+    def test_failed_establishment_query_does_not_break_core_route_context_coverage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_dir = root / "data"
+            data_dir.mkdir()
+            self._write_cleaned_data(data_dir)
+            manifest_path = root / "collection_manifest.json"
+            self._manifest(manifest_path)
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["successful_queries"] = [
+                item for item in manifest["successful_queries"]
+                if item["category"] != "establishments"
+            ]
+            manifest["failed_or_incomplete_queries"] = [{
+                "tile_id": "tile-1",
+                "category": "establishments",
+                "error": "Overpass timeout",
+            }]
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+            result = build_index(
+                data_directory=data_dir,
+                collection_manifest_path=manifest_path,
+                output_path=root / "context.sqlite",
+                allow_incomplete_coverage=True,
+            )
+
+            self.assertFalse(result["data_collection_complete"])
+            self.assertTrue(result["context_coverage_complete"])
+            context = query_local_osm_context(
+                {
+                    "type": "LineString",
+                    "coordinates": [[77.600, 12.970], [77.610, 12.970]],
+                },
+                database_path=root / "context.sqlite",
+            )
+            self.assertTrue(context["complete_coverage"])
+
+    def test_duplicate_tile_category_success_does_not_claim_full_collection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_dir = root / "data"
+            data_dir.mkdir()
+            self._write_cleaned_data(data_dir)
+            manifest_path = root / "collection_manifest.json"
+            self._manifest(manifest_path)
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["successful_queries"].append(dict(manifest["successful_queries"][0]))
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+            result = build_index(
+                data_directory=data_dir,
+                collection_manifest_path=manifest_path,
+                output_path=root / "context.sqlite",
+                allow_incomplete_coverage=True,
+            )
+
+            self.assertFalse(result["data_collection_complete"])
+            self.assertTrue(result["context_coverage_complete"])
 
     def test_builder_refuses_missing_required_tile_category_pair_even_without_failure_record(self):
         with tempfile.TemporaryDirectory() as directory:
