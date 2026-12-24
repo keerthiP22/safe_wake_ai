@@ -11,7 +11,12 @@ import pandas as pd
 from shapely.geometry import LineString, Point, box
 from shapely.geometry import mapping
 
-from data_pipeline.collect_osm import collect
+from data_pipeline.collect_osm import (
+    QUERY_DEFINITIONS,
+    _configure_osmnx,
+    collect,
+    sha256_file,
+)
 from data_pipeline.prepare_data import prepare
 
 
@@ -155,6 +160,8 @@ class Objective1CollectionTests(unittest.TestCase):
                     retry_delay_seconds=0,
                 )
             self.assertFalse(manifest["query_completion"]["all_categories_complete"])
+            self.assertEqual(manifest["query_completion"]["completed_tile_category_queries"], 0)
+            self.assertEqual(manifest["query_completion"]["expected_tile_category_queries"], 1)
             self.assertEqual(len(manifest["failed_or_incomplete_queries"]), 1)
             self.assertEqual(manifest["successful_queries"], [])
 
@@ -244,9 +251,11 @@ class Objective1PreprocessingTests(unittest.TestCase):
                 },
                 "successful_queries": [
                     {"tile_id": "tile-1", "category": "pedestrian_roads",
-                     "status": "downloaded", "feature_file": "raw/pedestrian_roads/tile-1.geojson"},
+                     "status": "downloaded", "feature_file": "raw/pedestrian_roads/tile-1.geojson",
+                     "feature_file_sha256": sha256_file(run_root / "raw" / "pedestrian_roads" / "tile-1.geojson")},
                     {"tile_id": "tile-1", "category": "crossings",
-                     "status": "downloaded", "feature_file": "raw/crossings/tile-1.geojson"},
+                     "status": "downloaded", "feature_file": "raw/crossings/tile-1.geojson",
+                     "feature_file_sha256": sha256_file(run_root / "raw" / "crossings" / "tile-1.geojson")},
                 ],
                 "failed_or_incomplete_queries": [],
                 "query_completion": {"all_categories_complete": True},
@@ -280,6 +289,66 @@ class Objective1PreprocessingTests(unittest.TestCase):
                 },
             )
             self.assertTrue((root / "report.json").is_file())
+
+
+class Objective1ConfigurationTests(unittest.TestCase):
+    def test_osmnx_2_uses_overpass_url_setting(self):
+        import osmnx as ox
+
+        original_url = getattr(ox.settings, "overpass_url", None)
+        try:
+            _configure_osmnx(
+                overpass_endpoint="https://overpass.example.org/api",
+                timeout_seconds=240,
+            )
+            self.assertEqual(ox.settings.overpass_url, "https://overpass.example.org/api")
+            self.assertEqual(ox.settings.requests_timeout, 240)
+            self.assertTrue(ox.settings.overpass_rate_limit)
+        finally:
+            if original_url is not None:
+                ox.settings.overpass_url = original_url
+
+    def test_establishment_queries_include_offices_and_public_transport(self):
+        tags = QUERY_DEFINITIONS["establishments"]
+        self.assertTrue(tags["office"])
+        self.assertTrue(tags["public_transport"])
+        self.assertTrue(QUERY_DEFINITIONS["crossings"]["footway"] == "crossing")
+
+    def test_collector_rejects_interpreter_url_not_base_api_url(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "base API URL"):
+                collect(
+                    output_directory=Path(directory),
+                    run_id="bad-endpoint",
+                    selected_categories=["pedestrian_roads"],
+                    overpass_endpoint="https://overpass.example.org/api/interpreter",
+                    retry_delay_seconds=0,
+                )
+
+
+class Objective1CheckpointIntegrityTests(unittest.TestCase):
+    def test_preprocessing_rejects_changed_raw_checkpoint(self):
+        from data_pipeline.prepare_data import _iter_raw_records
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            run_id = "checksum-run"
+            feature_path = root / run_id / "raw" / "pedestrian_roads" / "tile-1.geojson"
+            feature_path.parent.mkdir(parents=True)
+            feature_path.write_text(
+                json.dumps({"type": "FeatureCollection", "features": []}),
+                encoding="utf-8",
+            )
+            manifest = {
+                "successful_queries": [{
+                    "tile_id": "tile-1",
+                    "category": "pedestrian_roads",
+                    "feature_file": "raw/pedestrian_roads/tile-1.geojson",
+                    "feature_file_sha256": "0" * 64,
+                }]
+            }
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                list(_iter_raw_records(root, run_id, "pedestrian_roads", manifest))
 
 
 if __name__ == "__main__":
