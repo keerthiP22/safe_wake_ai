@@ -599,6 +599,13 @@ class RouteEndpointRegressionTests(unittest.TestCase):
                     "lon": 77.6008,
                     "tags": {"highway": "street_lamp"},
                 },
+                {
+                    "type": "node",
+                    "id": 104,
+                    "lat": 12.9706,
+                    "lon": 77.6006,
+                    "tags": {"name": "Route Cafe", "amenity": "cafe"},
+                },
             ]
         }
         prediction = {
@@ -619,26 +626,41 @@ class RouteEndpointRegressionTests(unittest.TestCase):
             return_value=prediction,
         ):
             with TestClient(backend_main.app) as client:
-                response = client.post(
+                request_payload = {
+                    "start": {"latitude": 12.9700, "longitude": 77.6000},
+                    "destination": {"latitude": 12.9800, "longitude": 77.6100},
+                    "start_name": "Start test location",
+                    "destination_name": "Destination test location",
+                }
+                response = client.post("/api/routes", json=request_payload)
+                night_response = client.post(
                     "/api/routes",
-                    json={
-                        "start": {"latitude": 12.9700, "longitude": 77.6000},
-                        "destination": {"latitude": 12.9800, "longitude": 77.6100},
-                        "start_name": "Start test location",
-                        "destination_name": "Destination test location",
-                    },
+                    params={"context_mode": "night"},
+                    json=request_payload,
                 )
 
+        self.assertEqual(night_response.status_code, 200, night_response.text)
+        night_body = night_response.json()
+        self.assertEqual(night_body["context_mode"], "night")
+        self.assertEqual(night_body["route_ranking"]["weights"]["lighting"], 0.20)
+        self.assertEqual(night_body["routes"][0]["route_rank_status"], "scored")
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json()
         self.assertEqual(body["route_count"], 1)
         self.assertEqual(body["routing_mode"], "online")
         self.assertEqual(body["routing_algorithm"], "ors_alternatives")
+        self.assertEqual(body["context_mode"], "normal")
+        self.assertEqual(body["route_ranking"]["weights"]["infrastructure"], 0.80)
         self.assertEqual(body["origin"]["requested_name"], "Start test location")
         self.assertEqual(body["destination_name"], "Destination test location")
         self.assertEqual(body["recommended_route_id"], "route_1", body)
         route = body["routes"][0]
         self.assertEqual(route["osm_status"], "ok")
+        self.assertEqual(route["establishment_distribution"]["count"], 1)
+        self.assertEqual(
+            route["establishment_distribution"]["by_category"]["amenity"]["cafe"],
+            1,
+        )
         self.assertEqual(route["osm_features"]["safety_prediction"]["safety_score"], prediction["safety_score"])
         self.assertEqual(route["osm_features"]["safety_prediction"]["safety_class"], prediction["safety_class"])
         self.assertEqual(
