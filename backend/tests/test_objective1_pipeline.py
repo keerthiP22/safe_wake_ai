@@ -229,7 +229,8 @@ class Objective1PreprocessingTests(unittest.TestCase):
                     "properties": {
                         "element": "way",
                         "id": 201,
-                        "highway": "crossing",
+                        "highway": "footway",
+                        "footway": "crossing",
                         "crossing": "marked",
                     },
                     "geometry": mapping(LineString([(77.600, 12.971), (77.601, 12.971)])),
@@ -280,6 +281,7 @@ class Objective1PreprocessingTests(unittest.TestCase):
             self.assertEqual(json.loads(roads_frame.loc[0, "geometry"])["type"], "LineString")
             self.assertEqual(len(crossing_frame), 1)
             self.assertEqual(crossing_frame.loc[0, "osm_id"], "way/201")
+            self.assertEqual(crossing_frame.loc[0, "footway"], "crossing")
             self.assertEqual(report["deduplication"]["pedestrian_roads"]["duplicate_osm_elements_removed"], 1)
             self.assertEqual(
                 report["filtering"]["pedestrian_roads"]["pedestrian_access_rejections"],
