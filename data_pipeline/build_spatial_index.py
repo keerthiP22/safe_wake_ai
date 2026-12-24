@@ -293,7 +293,7 @@ def build_index(
     ]
     if required_missing and not allow_incomplete_coverage:
         raise ValueError(
-            "Collection manifest does not define required context categories: "
+            "Collection manifest does not define required Objective 1 source categories: "
             + ", ".join(required_missing)
         )
     data_collection_complete, completed_source_queries, expected_source_queries = _collection_scope_complete(
