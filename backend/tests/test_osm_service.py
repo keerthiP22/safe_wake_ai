@@ -659,6 +659,7 @@ class RouteEndpointRegressionTests(unittest.TestCase):
         self.assertEqual(route["osm_status"], "ok")
         self.assertEqual(route["establishment_distribution"]["count"], 1)
         self.assertEqual(route["establishment_distribution"]["corridor_buffer_m"], 40.0)
+        self.assertEqual(route["establishment_distribution"]["places_per_km"], 0.833)
         self.assertEqual(
             route["establishment_distribution"]["by_category"]["amenity"]["cafe"],
             1,
