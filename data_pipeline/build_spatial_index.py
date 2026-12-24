@@ -197,10 +197,11 @@ def build_index(
             "Collection manifest does not define required context categories: "
             + ", ".join(required_missing)
         )
-    if context_manifest["failed_or_incomplete_queries"] and not allow_incomplete_coverage:
+    if not context_manifest.get("query_completion", {}).get("all_categories_complete") and not allow_incomplete_coverage:
         raise ValueError(
-            "Unresolved required OSM tile/category queries exist. Resolve them or explicitly "
-            "use --allow-incomplete-coverage to build an index that reports incomplete coverage."
+            "One or more required OSM tile/category queries are missing or unresolved. "
+            "Resolve them or explicitly use --allow-incomplete-coverage to build an index "
+            "that reports incomplete coverage."
         )
 
     fd, temporary_name = tempfile.mkstemp(
@@ -308,10 +309,15 @@ def build_index(
                         source_attributes = {
                             key: value
                             for key, value in row.items()
-                            if key not in {"geometry", "original_tags_json"}
+                            if key not in {"geometry", "original_tags_json", "source_osm_metadata_json"}
                             and value is not None
                             and not (isinstance(value, float) and pd.isna(value))
                         }
+                        osm_metadata_raw = row.get("source_osm_metadata_json")
+                        if isinstance(osm_metadata_raw, str) and osm_metadata_raw:
+                            osm_metadata = json.loads(osm_metadata_raw)
+                            if isinstance(osm_metadata, dict):
+                                source_attributes["osm_metadata"] = osm_metadata
                         cursor = connection.execute(
                             insert_sql,
                             (
