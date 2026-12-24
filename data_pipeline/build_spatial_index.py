@@ -161,21 +161,19 @@ def _collection_scope_complete(collection: dict[str, Any], categories: tuple[str
 
 
 def _context_coverage_manifest(collection: dict[str, Any]) -> dict[str, Any]:
-    """Keep only categories the current route-context adapter evaluates.
-
-    Buildings and establishments remain in the spatial database and source
-    provenance, but they are not required inputs to the existing four-category
-    route infrastructure coverage contract.
-    """
+    """Validate every required tile/category pair for local route context."""
     required_aliases = {
         "pedestrian_roads": "roads",
         "crossings": "crossings",
         "street_lamps": "street_lamps",
         "lit_features": "lit_features",
     }
+    accepted_statuses = {"downloaded", "resumed", "empty", "resumed_empty"}
+    tiles = collection.get("tiles", [])
     query_definitions = collection.get("query_definitions", {})
     successful = collection.get("successful_queries", [])
     unresolved = collection.get("failed_or_incomplete_queries", [])
+
     retained_definitions = {
         source: query_definitions[source]
         for source in required_aliases
@@ -189,9 +187,45 @@ def _context_coverage_manifest(collection: dict[str, Any]) -> dict[str, Any]:
         item for item in unresolved
         if isinstance(item, dict) and item.get("category") in required_aliases
     ]
-    complete, completed_required, expected_required = _collection_scope_complete(
-        collection,
-        tuple(required_aliases),
+
+    expected_pairs = {
+        (str(tile.get("tile_id")), category)
+        for tile in tiles
+        if isinstance(tile, dict) and tile.get("tile_id") is not None
+        for category in required_aliases
+    }
+    successful_pairs: list[tuple[str, str]] = [
+        (str(item.get("tile_id")), str(item.get("category")))
+        for item in retained_successful
+        if item.get("status") in accepted_statuses
+    ]
+    successful_pair_set = set(successful_pairs)
+    duplicate_pairs = sorted(
+        f"{tile_id}:{category}"
+        for tile_id, category in set(successful_pairs)
+        if successful_pairs.count((tile_id, category)) > 1
+    )
+    missing_pairs = sorted(
+        f"{tile_id}:{category}"
+        for tile_id, category in expected_pairs - successful_pair_set
+    )
+    invalid_status_pairs = [
+        f"{item.get('tile_id')}:{item.get('category')}"
+        for item in retained_successful
+        if item.get("status") not in accepted_statuses
+    ]
+    unresolved_pairs = [
+        f"{item.get('tile_id')}:{item.get('category')}"
+        for item in retained_unresolved
+    ]
+
+    complete = (
+        set(retained_definitions) == set(required_aliases)
+        and bool(expected_pairs)
+        and successful_pair_set == expected_pairs
+        and not duplicate_pairs
+        and not invalid_status_pairs
+        and not retained_unresolved
     )
     return {
         **collection,
@@ -199,10 +233,14 @@ def _context_coverage_manifest(collection: dict[str, Any]) -> dict[str, Any]:
         "successful_queries": retained_successful,
         "failed_or_incomplete_queries": retained_unresolved,
         "query_completion": {
-            "expected_tile_category_queries": expected_required,
-            "completed_tile_category_queries": completed_required,
+            "expected_tile_category_queries": len(expected_pairs),
+            "completed_tile_category_queries": len(successful_pair_set & expected_pairs),
             "all_categories_complete": complete,
             "all_tiles_covered": complete,
+            "missing_tile_category_queries": missing_pairs,
+            "duplicate_tile_category_queries": duplicate_pairs,
+            "invalid_status_tile_category_queries": invalid_status_pairs,
+            "unresolved_tile_category_queries": unresolved_pairs,
         },
     }
 
@@ -257,6 +295,8 @@ def build_index(
     source_manifest_rows: list[dict[str, Any]] = []
     inserted_total = 0
     invalid_total = 0
+    invalid_required_total = 0
+    missing_required_datasets: list[str] = []
     try:
         connection = sqlite3.connect(temporary_path)
         try:
@@ -317,10 +357,12 @@ def build_index(
             for category, (filename, source_category) in CATEGORY_INPUTS.items():
                 path = data_directory / filename
                 if not path.is_file():
-                    if category in REQUIRED_CONTEXT_CATEGORIES and not allow_incomplete_coverage:
-                        raise FileNotFoundError(
-                            f"Required cleaned OSM dataset is missing: {path}"
-                        )
+                    if category in REQUIRED_CONTEXT_CATEGORIES:
+                        missing_required_datasets.append(filename)
+                        if not allow_incomplete_coverage:
+                            raise FileNotFoundError(
+                                f"Required cleaned OSM dataset is missing: {path}"
+                            )
                     continue
 
                 frame = pd.read_csv(path)
@@ -391,6 +433,8 @@ def build_index(
                     except (ValueError, TypeError, KeyError, json.JSONDecodeError):
                         invalid += 1
                 invalid_total += invalid
+                if category in REQUIRED_CONTEXT_CATEGORIES:
+                    invalid_required_total += invalid
                 inserted_total += inserted
                 source_meta = _category_source_manifest(category, path, frame, invalid, inserted)
                 source_manifest_rows.append(source_meta)
@@ -415,6 +459,15 @@ def build_index(
                         _metadata_json(source_meta["geometry_type_counts"]),
                         _metadata_json(source_meta["missing_tag_counts"]),
                     ),
+                )
+
+            # The source index must not silently claim full corridor coverage
+            # after dropping malformed geometry/identity rows from a core category.
+            if invalid_required_total and not allow_incomplete_coverage:
+                raise ValueError(
+                    f"{invalid_required_total} invalid rows were found in required route-context "
+                    "datasets. Repair/rebuild the cleaned data or explicitly use "
+                    "--allow-incomplete-coverage."
                 )
 
             # Source manifest is an input artifact itself.
@@ -504,7 +557,13 @@ def build_index(
         "source_manifest": source_manifest_rows,
         "collection_run_id": collection.get("run_id"),
         "collection_manifest_sha256": sha256_file(collection_manifest_path),
-        "context_coverage_complete": context_manifest.get("query_completion", {}).get("all_categories_complete", False),
+        "context_coverage_complete": (
+            context_manifest.get("query_completion", {}).get("all_categories_complete", False)
+            and invalid_required_total == 0
+            and not missing_required_datasets
+        ),
+        "invalid_required_category_rows": invalid_required_total,
+        "missing_required_datasets": missing_required_datasets,
         "data_collection_complete": data_collection_complete,
         "completed_tile_category_queries": completed_source_queries,
         "expected_tile_category_queries": expected_source_queries,
