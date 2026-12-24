@@ -125,7 +125,7 @@ def _extract_fileinfo(osmium: str, source: Path) -> tuple[str, dict[str, Any]]:
             "Could not read the declared geographic bounds from the PBF header. "
             "Use an extract with explicit study-area bounds."
         )
-    west, south, east, north = STUDY_AREA_BOUNDS_WEST_SOUTH_EAST_NORTH
+    west, south, east, north = STUDY_AREA_WEST_SOUTH_EAST_NORTH
     hw, hs, he, hn = header_bounds
     contains_study_area = (
         hw <= west + 1e-8
@@ -137,7 +137,7 @@ def _extract_fileinfo(osmium: str, source: Path) -> tuple[str, dict[str, Any]]:
         raise ValueError(
             "The PBF header bounds do not cover the complete SafeWalk study area. "
             f"Header bounds: {header_bounds}; required: "
-            f"{list(STUDY_AREA_BOUNDS_WEST_SOUTH_EAST_NORTH)}"
+            f"{list(STUDY_AREA_WEST_SOUTH_EAST_NORTH)}"
         )
 
     return version_text, {
@@ -158,7 +158,7 @@ def _query_hash(category: str, source_sha256: str, osm_version: str) -> str:
         "category": category,
         "tags_union": QUERY_DEFINITIONS[category],
         "osmium_filters": OSMIUM_FILTERS[category],
-        "study_area_bounds_wsen": list(STUDY_AREA_BOUNDS_WEST_SOUTH_EAST_NORTH),
+        "study_area_bounds_wsen": list(STUDY_AREA_WEST_SOUTH_EAST_NORTH),
         "crs": STUDY_AREA_CRS,
         "osmnx_version": str(getattr(ox, "__version__", "unknown")),
         "osmium_version": osm_version,
@@ -281,7 +281,7 @@ def collect_local(
                 "Choose a new --run-id rather than mixing source extracts."
             )
 
-    bounds = list(STUDY_AREA_BOUNDS_WEST_SOUTH_EAST_NORTH)
+    bounds = list(STUDY_AREA_WEST_SOUTH_EAST_NORTH)
     tile = {
         "tile_id": "bengaluru_study_area",
         "bounds_wsen": bounds,
