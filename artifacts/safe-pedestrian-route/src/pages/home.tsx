@@ -1949,7 +1949,7 @@ export default function Home() {
       const isNetworkFailure = requestError instanceof TypeError;
       setError(
         routingMode === "offline" && !isOnline && isNetworkFailure
-          ? "Offline place suggestions are available, but offline route generation is not configured in this build. Reconnect and select Online · ORS to calculate a route."
+          ? "The local offline routing service could not be reached. Check that the backend and local graph are running."
           : requestError instanceof Error
             ? requestError.message
             : "Unable to calculate the walking route.",
@@ -2917,7 +2917,7 @@ export default function Home() {
                       const establishments = route.establishment_distribution
                         ?? route.osm_features?.establishment_distribution;
                       const establishmentSummary = Object.entries(establishments?.by_category ?? {})
-                        .flatMap(([family, values]) => Object.entries(values).map(([kind, count]) => `${count} ${kind}`))
+                        .flatMap(([, values]) => Object.entries(values).map(([kind, count]) => `${count} ${kind}`))
                         .slice(0, 4);
                       const selected =
                         route.route_id === selectedRoute.route_id;
