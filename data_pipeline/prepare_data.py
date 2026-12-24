@@ -389,6 +389,12 @@ def prepare(
                 invalid_geometry_count += 1
                 continue
             if category == "pedestrian_roads":
+                # The OSM highway tag can occur on nodes (crossings, signals,
+                # lamps) as well as ways. Only highway ways are road-segment
+                # geometries for route matching and the per-road ML contract.
+                if record["element_type"] != "way":
+                    rejected_access["non_way_highway_element"] += 1
+                    continue
                 allowed, reason = pedestrian_edge_decision(record["tags"])
                 if not allowed:
                     rejected_access[reason] += 1
