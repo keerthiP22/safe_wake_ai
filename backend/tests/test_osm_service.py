@@ -660,6 +660,32 @@ class RouteEndpointRegressionTests(unittest.TestCase):
         )
 
 
+class EstablishmentDistributionTests(unittest.TestCase):
+    def test_counts_unique_named_places_by_primary_osm_category(self):
+        elements = [
+            {"type": "node", "id": 1, "tags": {"name": "Cafe One", "amenity": "cafe", "shop": "coffee"}},
+            {"type": "node", "id": 1, "tags": {"name": "Duplicate Cafe", "amenity": "cafe"}},
+            {"type": "way", "id": 2, "tags": {"name:en": "City Pharmacy", "healthcare": "pharmacy"}},
+            {"type": "way", "id": 3, "tags": {"name": "Local Market", "shop": "supermarket"}},
+            {"type": "node", "id": 4, "tags": {"amenity": "restaurant"}},
+            {"type": "node", "id": 5, "tags": {"name": "Unnamed tag family", "highway": "bus_stop"}},
+        ]
+        result = osm_service._extract_establishment_distribution(elements)
+        self.assertEqual(result["count"], 3)
+        self.assertEqual(result["by_category"], {
+            "amenity": {"cafe": 1},
+            "healthcare": {"pharmacy": 1},
+            "shop": {"supermarket": 1},
+        })
+        self.assertIn("not proof of opening hours", result["interpretation"])
+
+    def test_empty_corridor_is_not_described_as_proof_no_places_exist(self):
+        result = osm_service._extract_establishment_distribution([])
+        self.assertEqual(result["count"], 0)
+        self.assertEqual(result["status"], "no_named_features_mapped")
+        self.assertIn("not proof", result["interpretation"])
+
+
 class RouteOverpassProviderTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         osm_service._ROUTE_FEATURE_CACHE.clear()
@@ -697,6 +723,8 @@ class RouteOverpassProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(calls), 2)
         self.assertIn("overpass.kumi.systems", calls[1][0])
         self.assertIn("[timeout:15]", calls[0][1]["data"]["data"])
+        self.assertIn('nwr["amenity"]', calls[0][1]["data"]["data"])
+        self.assertIn('nwr["shop"]', calls[0][1]["data"]["data"])
         self.assertEqual(first["element_count"], 1)
         self.assertFalse(first["cached"])
         self.assertTrue(second["cached"])
