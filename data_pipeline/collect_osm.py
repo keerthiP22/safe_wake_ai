@@ -42,7 +42,7 @@ DEFAULT_RETRY_DELAY_SECONDS = 2.0
 # adds buildings and named establishments required by the Review-1 objective.
 QUERY_DEFINITIONS: dict[str, dict[str, Any]] = {
     "pedestrian_roads": {"highway": True},
-    "crossings": {"highway": "crossing", "crossing": True},
+    "crossings": {"highway": "crossing", "crossing": True, "footway": "crossing"},
     "lit_features": {"lit": True},
     "street_lamps": {"man_made": "street_lamp", "highway": "street_lamp"},
     "buildings": {"building": True},
@@ -52,6 +52,8 @@ QUERY_DEFINITIONS: dict[str, dict[str, Any]] = {
         "shop": True,
         "tourism": True,
         "leisure": True,
+        "office": True,
+        "public_transport": True,
     },
 }
 
@@ -327,11 +329,11 @@ def collect(
         },
         "filtering_rules": {
             "roads": "All highway-tagged OSM features are collected; preprocessing applies the shared conservative pedestrian_edge_decision policy.",
-            "crossings": "Union of highway=crossing and any crossing=* feature.",
+            "crossings": "Union of highway=crossing, footway=crossing and any crossing=* feature.",
             "lit_features": "Any feature with a lit tag, with original geometry and tags preserved.",
             "street_lamps": "Union of man_made=street_lamp and highway=street_lamp.",
             "buildings": "Any feature with a building tag.",
-            "establishments": "Union of amenity, healthcare, shop, tourism and leisure tagged features.",
+            "establishments": "Union of amenity, healthcare, shop, tourism, leisure, office and public_transport tagged features.",
             "missing_tags": "Preserved as null; no tag values are inferred.",
             "deduplication": "Performed by OSM element type and OSM identifier during preprocessing.",
         },
