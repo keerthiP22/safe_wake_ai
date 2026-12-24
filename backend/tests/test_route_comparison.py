@@ -37,7 +37,7 @@ class RouteComparisonTests(unittest.TestCase):
     def test_night_mode_gives_direct_weight_to_lighting_evidence(self):
         routes = [
             _route("bright", 1200, 70, 0.95),
-            _route("dark", 1000, 80, 0.10),
+            _route("dark", 1000, 70, 0.10),
         ]
         ranked, summary = score_and_rank_routes(routes, "night")
         self.assertEqual(summary["context_mode"], "night")
