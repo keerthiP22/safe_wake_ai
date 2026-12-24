@@ -142,6 +142,8 @@ type Route = {
     lighting_score?: number | null;
     ml_features?: { lighting_score?: number | null };
     establishment_distribution?: EstablishmentDistribution;
+    street_lamp_count?: number;
+    lit_feature_count?: number;
   } | null;
 };
 
@@ -261,6 +263,7 @@ type EstablishmentDistribution = {
   count: number | null;
   by_category?: Record<string, Record<string, number>>;
   corridor_buffer_m?: number | null;
+  places_per_km?: number | null;
   reason?: string;
   interpretation?: string;
 };
@@ -2986,13 +2989,26 @@ export default function Home() {
                                   Mapped lighting evidence: {typeof lightingScore === "number" && Number.isFinite(lightingScore)
                                     ? `${Math.round(lightingScore * 100)}/100`
                                     : "Unavailable"}
+                                  {` · ${route.osm_features?.street_lamp_count ?? 0} mapped lamps, ${route.osm_features?.lit_feature_count ?? 0} explicitly lit features`}
                                 </span>
                                 <span>
                                   Named places in route corridor: {typeof establishments?.count === "number"
                                     ? establishments.count
                                     : "Unavailable"}
+                                  {typeof establishments?.places_per_km === "number"
+                                    ? ` · ${establishments.places_per_km.toFixed(2)}/km`
+                                    : ""}
                                 </span>
                               </div>
+                              {route.score_breakdown && (
+                                <p className="mt-1 text-xs text-slate-600">
+                                  Score components: infrastructure {route.score_breakdown.infrastructure_score.toFixed(1)} × {Math.round(route.score_breakdown.weights.infrastructure * 100)}%
+                                  {route.score_breakdown.weights.lighting > 0 && route.score_breakdown.lighting_score !== null
+                                    ? ` · lighting ${route.score_breakdown.lighting_score.toFixed(1)} × ${Math.round(route.score_breakdown.weights.lighting * 100)}%`
+                                    : ""}
+                                  {` · distance ${route.score_breakdown.distance_score.toFixed(1)} × ${Math.round(route.score_breakdown.weights.distance * 100)}%`}
+                                </p>
+                              )}
                               {establishmentSummary.length > 0 && (
                                 <p className="mt-1 text-xs text-slate-600">Mapped categories: {establishmentSummary.join(" · ")}</p>
                               )}
