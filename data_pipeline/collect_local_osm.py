@@ -258,7 +258,7 @@ def collect_local(
         raise RuntimeError(
             f"Could not find '{osmium_executable}' on PATH. Install osmium-tool first."
         )
-    ox = osmnx_module or ox
+    osmnx_runtime = osmnx_module if osmnx_module is not None else ox
     source_sha256 = sha256_file(source)
     osmium_version, source_metadata = _extract_fileinfo(osmium, source)
 
@@ -297,7 +297,7 @@ def collect_local(
     successful_queries: list[dict[str, Any]] = []
     failures: list[dict[str, Any]] = []
     feature_counts: dict[str, int] = {}
-    osmnx_version = str(getattr(ox, "__version__", "unknown"))
+    osmnx_version = str(getattr(osmnx_runtime, "__version__", "unknown"))
 
     manifest: dict[str, Any] = {
         "run_id": run_id,
@@ -383,7 +383,7 @@ def collect_local(
                         source_pbf=source,
                         category=category,
                         temp_dir=Path(directory),
-                        osmnx_module=ox,
+                        osmnx_module=osmnx_runtime,
                     )
                 _atomic_write_geojson(feature_path, payload)
                 feature_hash = sha256_file(feature_path)
