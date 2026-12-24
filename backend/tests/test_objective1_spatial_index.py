@@ -231,6 +231,10 @@ class Objective1SpatialIndexTests(unittest.TestCase):
                 "error": "Overpass timeout",
             }]
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            # The preprocessing stage emits an empty CSV for a category with
+            # no successful tile queries. Do not retain stale rows from another run.
+            establishments_path = data_dir / "cleaned_bengaluru_establishments.csv"
+            pd.read_csv(establishments_path).iloc[0:0].to_csv(establishments_path, index=False)
 
             result = build_index(
                 data_directory=data_dir,
