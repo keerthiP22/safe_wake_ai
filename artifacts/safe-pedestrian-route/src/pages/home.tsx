@@ -112,6 +112,10 @@ type Route = {
   rejection_reason?: string | null;
   algorithm_metrics?: {
     execution_time_ms?: number;
+    execution_time_median_ms?: number;
+    execution_time_min_ms?: number;
+    execution_time_max_ms?: number;
+    benchmark_run_count?: number;
     returned_candidate_count?: number;
     repeated_node_count?: number;
     loopless?: boolean;
@@ -209,11 +213,27 @@ type RouteResponse = {
     algorithms: Record<string, {
       status: string;
       execution_time_ms: number;
+      execution_time_median_ms?: number;
+      execution_time_min_ms?: number;
+      execution_time_max_ms?: number;
+      benchmark_run_count?: number;
       returned_candidate_count: number;
       requested_candidate_count: number;
       path_semantics: string;
       error: string | null;
     }>;
+    comparison_basis?: {
+      same_graph: boolean;
+      graph_node_count: number;
+      graph_edge_count: number;
+      origin_node: string;
+      destination_node: string;
+      edge_weight: string;
+      edge_weight_unit: string;
+      requested_k_per_algorithm: number;
+      benchmark_repetitions: number;
+      execution_time_statistic: string;
+    };
     route_diversity: number;
     candidate_count: number;
     navigation_eligible_count: number;
@@ -833,15 +853,24 @@ function AppMap({
 
           const score = route.osm_features?.safety_prediction?.safety_score;
           const selected = route.route_id === selectedRouteId;
+          const comparisonColor = route.algorithm === "yen"
+            ? "#2563eb"
+            : route.algorithm === "mps1999"
+              ? "#ea580c"
+              : selected
+                ? routeStroke(score)
+                : "#94a3b8";
+          const rawNonNavigable = route.navigation_eligible === false;
 
           return (
             <Polyline
               key={route.route_id}
               positions={toLeafletCoordinates(coordinates)}
               pathOptions={{
-                color: selected ? routeStroke(score) : "#94a3b8",
-                weight: selected ? 7 : 4,
-                opacity: selected ? 0.95 : 0.45,
+                color: comparisonColor,
+                weight: selected ? 7 : route.algorithm ? 5 : 4,
+                opacity: selected ? 0.98 : rawNonNavigable ? 0.36 : route.algorithm ? 0.78 : 0.45,
+                dashArray: rawNonNavigable ? "7 7" : undefined,
                 lineCap: "round",
                 lineJoin: "round",
               }}
@@ -1222,6 +1251,24 @@ export default function Home() {
       response.routes[0]
     );
   }, [response, selectedRouteId]);
+
+  const algorithmRouteStats = useMemo(() => {
+    if (!response?.algorithm_comparison) return null;
+    const summarize = (algorithm: "yen" | "mps1999") => {
+      const routes = response.routes.filter((route) => route.algorithm === algorithm);
+      const navigationRoutes = routes.filter((route) => route.navigation_eligible !== false);
+      const distances = navigationRoutes
+        .map((route) => route.distance_m)
+        .filter((distance): distance is number => typeof distance === "number" && Number.isFinite(distance));
+      return {
+        candidateCount: routes.length,
+        navigationCount: navigationRoutes.length,
+        shortestNavigationDistanceM: distances.length ? Math.min(...distances) : null,
+        repeatedWalkCount: routes.filter((route) => (route.algorithm_metrics?.repeated_node_count ?? 0) > 0).length,
+      };
+    };
+    return { yen: summarize("yen"), mps1999: summarize("mps1999") };
+  }, [response]);
 
   const journeyProgress = journey.route
     ? calculateJourneyProgress(journey.route, journey.progressM)
@@ -2803,31 +2850,86 @@ export default function Home() {
               </p>
             )}
 
-            {response.algorithm_comparison && (
-              <div className="rounded-2xl border border-border bg-card p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+            {response.algorithm_comparison && algorithmRouteStats && (
+              <section className="rounded-2xl border-2 border-primary/30 bg-card p-5 shadow-sm" aria-label="Yen and MPS 1999 algorithm comparison">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">Offline algorithm benchmark</p>
-                    <h3 className="mt-1 text-lg font-bold">Yen vs MPS 1999</h3>
+                    <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">Objective 3 · primary algorithm comparison</p>
+                    <h3 className="mt-1 text-2xl font-extrabold">Yen vs MPS 1999</h3>
+                    <p className="mt-1 text-sm text-muted-foreground">Same pedestrian graph · same snapped endpoints · same edge-cost function · same K</p>
                   </div>
-                  <span className="rounded-full bg-muted px-3 py-1 text-xs font-semibold">
+                  <span className="rounded-full bg-muted px-3 py-1.5 text-xs font-semibold">
                     {response.algorithm_comparison.candidate_count} raw candidates
                   </span>
                 </div>
-                <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                  {Object.entries(response.algorithm_comparison.algorithms).map(([name, result]) => (
-                    <div key={name} className="rounded-xl bg-muted/60 p-3 text-sm">
-                      <p className="font-bold">{name === "mps1999" ? "MPS 1999" : "Yen"}</p>
-                      <p className="mt-1 text-muted-foreground">{result.status} · {result.returned_candidate_count}/{result.requested_candidate_count} returned</p>
-                      <p className="text-muted-foreground">{result.execution_time_ms.toFixed(2)} ms · {result.path_semantics.replaceAll("_", " ")}</p>
-                      {result.error && <p className="mt-1 text-xs text-destructive">{result.error}</p>}
-                    </div>
-                  ))}
+
+                <div className="mt-4 grid gap-3 md:grid-cols-2">
+                  {(["yen", "mps1999"] as const).map((name) => {
+                    const result = response.algorithm_comparison?.algorithms[name];
+                    const stats = algorithmRouteStats[name];
+                    if (!result) return null;
+                    const isYen = name === "yen";
+                    return (
+                      <div key={name} className="rounded-xl border border-border p-4">
+                        <div className="flex items-center gap-2">
+                          <span className={`h-3 w-3 rounded-full ${isYen ? "bg-blue-600" : "bg-orange-600"}`} />
+                          <p className="font-bold">{isYen ? "Yen’s K-shortest loopless paths" : "MPS 1999 unconstrained walks"}</p>
+                        </div>
+                        <p className="mt-2 text-sm font-semibold">{result.status === "ok" ? "Executed" : result.status.replaceAll("_", " ")}</p>
+                        <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+                          <div>
+                            <p className="text-xs text-muted-foreground">Runtime · median</p>
+                            <p className="text-lg font-bold tabular-nums">{result.execution_time_ms.toFixed(3)} ms</p>
+                            <p className="text-xs text-muted-foreground">
+                              {result.benchmark_run_count ?? 1} run(s)
+                              {typeof result.execution_time_min_ms === "number" && typeof result.execution_time_max_ms === "number"
+                                ? ` · ${result.execution_time_min_ms.toFixed(2)}–${result.execution_time_max_ms.toFixed(2)} ms`
+                                : ""}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-muted-foreground">Candidates returned</p>
+                            <p className="text-lg font-bold tabular-nums">{result.returned_candidate_count}/{result.requested_candidate_count}</p>
+                            <p className="text-xs text-muted-foreground">{stats.navigationCount} navigation eligible</p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-muted-foreground">Shortest navigable candidate</p>
+                            <p className="font-bold tabular-nums">{stats.shortestNavigationDistanceM === null ? "N/A" : formatDistance(stats.shortestNavigationDistanceM)}</p>
+                          </div>
+                          <div>
+                            <p className="text-xs text-muted-foreground">Repeated-node candidates</p>
+                            <p className="font-bold tabular-nums">{stats.repeatedWalkCount}</p>
+                            <p className="text-xs text-muted-foreground">Visible, dashed and not navigable</p>
+                          </div>
+                        </div>
+                        {result.error && <p className="mt-2 text-xs text-destructive">{result.error}</p>}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {response.algorithm_comparison.comparison_basis && (
+                  <div className="mt-3 rounded-xl bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">
+                    <p className="font-semibold text-foreground">Shared benchmark inputs</p>
+                    <p>
+                      {response.algorithm_comparison.comparison_basis.graph_node_count.toLocaleString()} nodes · {response.algorithm_comparison.comparison_basis.graph_edge_count.toLocaleString()} directed edges ·
+                      {" "}cost = {response.algorithm_comparison.comparison_basis.edge_weight} ({response.algorithm_comparison.comparison_basis.edge_weight_unit}) ·
+                      {" "}K = {response.algorithm_comparison.comparison_basis.requested_k_per_algorithm} per algorithm ·
+                      {" "}timing = {response.algorithm_comparison.comparison_basis.execution_time_statistic} of {response.algorithm_comparison.comparison_basis.benchmark_repetitions} runs
+                    </p>
+                  </div>
+                )}
+
+                <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+                  <span className="inline-flex items-center gap-2"><span className="h-1 w-6 rounded bg-blue-600" />Yen paths</span>
+                  <span className="inline-flex items-center gap-2"><span className="h-1 w-6 rounded bg-orange-600" />MPS 1999 paths</span>
+                  <span className="inline-flex items-center gap-2"><span className="h-0 w-6 border-t-2 border-dashed border-muted-foreground" />Repeated-node raw walk · not navigable</span>
+                  <span>Edge diversity: {(response.algorithm_comparison.route_diversity * 100).toFixed(1)}%</span>
                 </div>
                 <p className="mt-3 text-xs leading-5 text-muted-foreground">
-                  MPS 1999 ranks unconstrained walks and may repeat nodes; Yen returns loopless paths. Raw MPS candidates are retained for review, but repeated-node candidates are disabled for navigation. These timings are local algorithm execution times, not end-to-end request times.
+                  Yen generates loopless alternatives. MPS 1999 ranks unconstrained walks and can revisit nodes. We retain every raw candidate for review; repeated-node candidates are excluded only from navigation, not hidden from the comparison. Runtime is algorithm execution time, not end-to-end request time.
                 </p>
-              </div>
+              </section>
             )}
 
             {response.origin?.warning && (
@@ -2890,7 +2992,7 @@ export default function Home() {
                   </div>
 
                   <AppMap
-                    routes={response.routes.filter((route) => route.navigation_eligible !== false)}
+                    routes={response.routes}
                     selectedRouteId={selectedRoute.route_id}
                     liveLocation={userLocation}
                     startPoint={mapStart}
