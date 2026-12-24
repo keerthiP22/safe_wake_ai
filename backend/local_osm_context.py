@@ -268,6 +268,13 @@ def _collection_manifest_coverage(connection: sqlite3.Connection) -> dict[str, A
     if not isinstance(manifest, dict):
         return {}
 
+    # Collection query completion alone is not enough: if preprocessing or
+    # SQLite construction dropped malformed records from a core category,
+    # the route context must not claim that the corridor is fully covered.
+    data_quality = manifest.get("route_context_data_quality")
+    if isinstance(data_quality, dict) and data_quality.get("complete") is False:
+        return {}
+
     raw_tiles = manifest.get("tiles")
     definitions = manifest.get("query_definitions")
     successful_queries = manifest.get("successful_queries")
