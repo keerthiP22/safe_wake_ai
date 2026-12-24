@@ -143,13 +143,17 @@ def _iter_raw_records(raw_root: Path, run_id: str, category: str, collection_man
                 f"Manifest marks {category}/{item.get('tile_id')} as successful but file is missing: {path}"
             )
         expected_hash = item.get("feature_file_sha256")
-        if expected_hash:
-            actual_hash = sha256_file(path)
-            if actual_hash.lower() != str(expected_hash).lower():
-                raise ValueError(
-                    f"Raw OSM checkpoint checksum mismatch for {category}/{item.get('tile_id')}: "
-                    f"expected {expected_hash}, found {actual_hash}"
-                )
+        if not isinstance(expected_hash, str) or len(expected_hash) != 64:
+            raise ValueError(
+                f"Raw OSM checkpoint manifest entry for {category}/{item.get('tile_id')} "
+                "is missing a valid SHA-256 checksum."
+            )
+        actual_hash = sha256_file(path)
+        if actual_hash.lower() != expected_hash.lower():
+            raise ValueError(
+                f"Raw OSM checkpoint checksum mismatch for {category}/{item.get('tile_id')}: "
+                f"expected {expected_hash}, found {actual_hash}"
+            )
         for feature in _read_raw_features(path):
             properties = dict(feature.get("properties") or {})
             geometry = feature.get("geometry")
