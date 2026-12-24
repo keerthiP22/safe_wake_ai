@@ -326,6 +326,7 @@ def normalize_category(
     records_by_id: dict[str, dict[str, Any]] = {}
     invalid_reasons: dict[str, int] = {}
     input_feature_count = 0
+    non_way_features_skipped = 0
     duplicates_removed = 0
     geometry_type_counts: dict[str, int] = {}
     tag_presence: dict[str, int] = {}
@@ -339,6 +340,9 @@ def normalize_category(
                 element, osm_id = _row_identity(index, row)
             except ValueError:
                 invalid_reasons["missing_osm_identity"] = invalid_reasons.get("missing_osm_identity", 0) + 1
+                continue
+            if category == "pedestrian_roads" and element != "way":
+                non_way_features_skipped += 1
                 continue
             full_id = f"{element}/{osm_id}"
             geometry = row.get("geometry")
@@ -440,6 +444,7 @@ def normalize_category(
         "input_feature_count_including_tile_overlap": input_feature_count,
         "unique_feature_count": len(records),
         "duplicates_removed": duplicates_removed,
+        "non_way_features_skipped": non_way_features_skipped,
         "invalid_geometry_reasons": dict(sorted(invalid_reasons.items())),
         "invalid_geometry_rows": sum(invalid_reasons.values()),
         "geometry_type_counts": dict(sorted(geometry_type_counts.items())),
