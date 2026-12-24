@@ -42,15 +42,15 @@ ROAD_TAG_FIELDS = (
 
 CROSSING_TAG_FIELDS = (
     "crossing", "crossing:signals", "crossing:markings", "crossing:island",
-    "kerb", "tactile_paving", "highway", "traffic_signals", "button_operated",
+    "kerb", "tactile_paving", "highway", "footway", "traffic_signals", "button_operated",
 )
 
 LAMP_TAG_FIELDS = ("man_made", "highway", "lamp_type", "light:method", "support", "height")
 LIT_TAG_FIELDS = ("lit", "highway", "building", "amenity", "landuse", "leisure", "tourism", "name")
 BUILDING_TAG_FIELDS = ("building", "building:levels", "building:use", "amenity", "name", "shop", "office")
 ESTABLISHMENT_TAG_FIELDS = (
-    "amenity", "healthcare", "shop", "tourism", "leisure", "name",
-    "brand", "operator", "opening_hours", "building",
+    "amenity", "healthcare", "shop", "tourism", "leisure", "office",
+    "public_transport", "name", "brand", "operator", "opening_hours", "building",
 )
 SOURCE_METADATA_FIELDS = ("version", "timestamp", "changeset", "uid", "user")
 BASE_COLUMNS = (
@@ -66,7 +66,7 @@ CATEGORY_COLUMNS = {
         "foot_backward", "bridge", "tunnel",
     ),
     "crossings": BASE_COLUMNS + (
-        "crossing_type", "highway", "signals", "markings", "crossing_island",
+        "crossing_type", "highway", "footway", "signals", "markings", "crossing_island",
         "kerb", "tactile_paving", "longitude", "latitude",
     ),
     "street_lamps": BASE_COLUMNS + (
@@ -142,6 +142,14 @@ def _iter_raw_records(raw_root: Path, run_id: str, category: str, collection_man
             raise FileNotFoundError(
                 f"Manifest marks {category}/{item.get('tile_id')} as successful but file is missing: {path}"
             )
+        expected_hash = item.get("feature_file_sha256")
+        if expected_hash:
+            actual_hash = sha256_file(path)
+            if actual_hash.lower() != str(expected_hash).lower():
+                raise ValueError(
+                    f"Raw OSM checkpoint checksum mismatch for {category}/{item.get('tile_id')}: "
+                    f"expected {expected_hash}, found {actual_hash}"
+                )
         for feature in _read_raw_features(path):
             properties = dict(feature.get("properties") or {})
             geometry = feature.get("geometry")
@@ -253,6 +261,7 @@ def _build_category_row(record: dict[str, Any]) -> dict[str, Any]:
             **base,
             "crossing_type": tags.get("crossing"),
             "highway": tags.get("highway"),
+            "footway": tags.get("footway"),
             "signals": tags.get("crossing:signals") or tags.get("traffic_signals"),
             "markings": tags.get("crossing:markings"),
             "crossing_island": tags.get("crossing:island"),
@@ -280,7 +289,10 @@ def _build_category_row(record: dict[str, Any]) -> dict[str, Any]:
         return {**base, **_select_columns(tags, BUILDING_TAG_FIELDS)}
     if category == "establishments":
         primary = next(
-            ((key, tags[key]) for key in ("amenity", "healthcare", "shop", "tourism", "leisure") if tags.get(key) is not None),
+            ((key, tags[key]) for key in (
+                "amenity", "healthcare", "shop", "tourism", "leisure",
+                "office", "public_transport",
+            ) if tags.get(key) is not None),
             (None, None),
         )
         return {
