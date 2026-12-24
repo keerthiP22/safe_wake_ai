@@ -48,6 +48,7 @@ from backend.destination_resolver import (
     find_destination_candidates,
 )
 from backend.k_shortest_paths import RouteAlgorithmError
+from backend.route_comparison import score_and_rank_routes
 from backend.local_osm_context import (
     LocalOSMContextError,
     configured_database_path,
@@ -360,6 +361,10 @@ async def get_routes(
     mode: Literal["online", "offline"] = Query(default="online"),
     algorithm: Literal["yen", "mps1999", "both"] = Query(default="both"),
     k: int = Query(default=3, ge=1, le=6),
+    context_mode: Literal["normal", "night"] = Query(
+        default="normal",
+        description="Normal or lighting-weighted Night route preference.",
+    ),
 ) -> dict[str, Any]:
 
     request_started = time.perf_counter()
@@ -429,6 +434,12 @@ async def get_routes(
                         "provenance": local_context["provenance"],
                     }
                     if not local_context["complete_coverage"]:
+                        offline_route["establishment_distribution"] = {
+                            "status": "unavailable",
+                            "count": None,
+                            "by_category": {},
+                            "reason": "Local context coverage is incomplete.",
+                        }
                         offline_route["osm_status"] = "incomplete"
                         offline_route["infrastructure_suitability"] = {
                             "status": "insufficient_data",
@@ -466,6 +477,16 @@ async def get_routes(
                                 )
                             ]
                             offline_route["osm_status"] = "ok"
+                            offline_route["lighting_score"] = road_feature_data["route_features"].get("lighting_score")
+                            offline_route["establishment_distribution"] = {
+                                "status": "unavailable",
+                                "count": None,
+                                "by_category": {},
+                                "reason": (
+                                    "The configured offline context coverage contract does not yet "
+                                    "include establishments; no count is inferred from missing rows."
+                                ),
+                            }
                             offline_route["osm_features"] = {
                                 "feature_semantics": road_feature_data["feature_semantics"],
                                 "ml_features": road_feature_data["route_features"],
@@ -516,6 +537,12 @@ async def get_routes(
                     _RouteWorkerTimeoutError,
                     _RouteWorkerCapacityError,
                 ) as context_error:
+                    offline_route["establishment_distribution"] = {
+                        "status": "unavailable",
+                        "count": None,
+                        "by_category": {},
+                        "reason": "Local route context is unavailable.",
+                    }
                     offline_route["osm_data_source"] = "unavailable"
                     offline_route["local_context"] = {
                         "status": "unavailable",
@@ -523,6 +550,17 @@ async def get_routes(
                         "complete_coverage": False,
                         "reason": str(context_error),
                     }
+            offline_routes, offline_ranking = score_and_rank_routes(
+                offline_result.get("routes", []),
+                context_mode=context_mode,
+            )
+            offline_result["routes"] = offline_routes
+            offline_result["context_mode"] = context_mode
+            offline_result["route_ranking"] = offline_ranking
+            offline_recommendation = offline_ranking.get("recommendation")
+            if offline_recommendation:
+                offline_result["recommended_route_id"] = offline_recommendation["route_id"]
+                offline_result["recommendation"] = offline_recommendation
             offline_result["request_id"] = request_id
             _log_route_stage(
                 request_id,
@@ -994,6 +1032,10 @@ async def get_routes(
                 deadline=enrichment_deadline,
             )
             ml_features = road_feature_data["route_features"]
+            osm_features["lighting_score"] = ml_features.get("lighting_score")
+            establishment_distribution = osm_features.get("establishment_distribution")
+            if isinstance(establishment_distribution, dict):
+                establishment_distribution["corridor_buffer_m"] = raw_osm.get("buffer_meters")
             per_road_predictions = [
                 {
                     "osm_id": road["osm_id"],
@@ -1201,6 +1243,21 @@ async def get_routes(
             "route_id": f"route_{index + 1}",
             "distance_m": summary.get("distance"),
             "duration_s": summary.get("duration"),
+            "lighting_score": (
+                osm_features.get("lighting_score")
+                if isinstance(osm_features, dict)
+                else None
+            ),
+            "establishment_distribution": (
+                osm_features.get("establishment_distribution")
+                if isinstance(osm_features, dict)
+                else {
+                    "status": "unavailable",
+                    "count": None,
+                    "by_category": {},
+                    "reason": "Route-corridor OSM enrichment was unavailable.",
+                }
+            ),
             "geometry": geometry,
             "segments": properties.get(
                 "segments",
@@ -1221,209 +1278,44 @@ async def get_routes(
         routes.append(route)
 
     # =========================================================
-    # ROUTE RANKING
+    # SHARED NORMAL / NIGHT ROUTE RANKING
     # =========================================================
 
-    available_routes = [
-        route
-        for route in routes
-        if route.get("osm_status") == "ok"
-        and route.get("osm_features")
-        and route["osm_features"].get("safety_prediction")
-    ]
+    routes, route_ranking = score_and_rank_routes(
+        routes,
+        context_mode=context_mode,
+    )
+    recommended_route = next(
+        (route for route in routes if route.get("route_rank_status") == "scored" and route.get("rank") == 1),
+        None,
+    )
+    recommendation = route_ranking.get("recommendation")
 
-    if available_routes:
-
-        distances = [
-            float(route.get("distance_m") or 0)
-            for route in available_routes
-        ]
-
-        min_distance = min(distances)
-        max_distance = max(distances)
-
-        for route in available_routes:
-
-            safety_prediction = (
-                route["osm_features"]
-                ["safety_prediction"]
-            )
-
-            safety_score = float(
-                safety_prediction.get(
-                    "safety_score",
-                    50.0,
-                )
-            )
-
-            distance = float(
-                route.get("distance_m") or 0
-            )
-
-            # -------------------------------------------------
-            # Distance efficiency
-            # -------------------------------------------------
-
-            if max_distance == min_distance:
-
-                distance_efficiency = 1.0
-
-            else:
-
-                distance_efficiency = (
-                    max_distance - distance
-                ) / (
-                    max_distance - min_distance
-                )
-
-            distance_score = (
-                distance_efficiency * 100
-            )
-
-            # -------------------------------------------------
-            # Final route score
-            # -------------------------------------------------
-
-            final_route_score = (
-                0.80 * safety_score
-                + 0.20 * distance_score
-            )
-
-            route["distance_efficiency"] = round(
-                distance_efficiency,
-                4,
-            )
-
-            route["route_score"] = round(
-                final_route_score,
-                2,
-            )
-
-        # -----------------------------------------------------
-        # Sort routes
-        # -----------------------------------------------------
-
-        available_routes.sort(
-            key=lambda route: route["route_score"],
-            reverse=True,
-        )
-
-        # -----------------------------------------------------
-        # Assign ranks
-        # -----------------------------------------------------
-
-        for rank, route in enumerate(
-            available_routes,
-            start=1,
-        ):
-
-            route["rank"] = rank
-
-        # -----------------------------------------------------
-        # Unavailable OSM routes go last
-        # -----------------------------------------------------
-
-        unavailable_routes = [
-            route
-            for route in routes
-            if route not in available_routes
-        ]
-
-        routes = (
-            available_routes
-            + unavailable_routes
-        )
-
-    # =========================================================
-    # RECOMMENDED ROUTE
-    # =========================================================
-
-    recommended_route = None
-
-    if routes:
-
-        for route in routes:
-
-            if route.get("rank") == 1:
-
-                recommended_route = route
-                break
-
-    # =========================================================
-    # RECOMMENDATION SUMMARY
-    # =========================================================
-
-    recommendation = None
-
-    if recommended_route:
-
-        recommended_osm = (
-            recommended_route.get(
-                "osm_features"
-            )
-            or {}
-        )
-
-        recommended_prediction = (
-            recommended_osm.get(
-                "safety_prediction"
-            )
-            or {}
-        )
-
-        recommendation = {
-            "title": "Recommended route by infrastructure suitability and distance",
-
-            "route_id": recommended_route[
-                "route_id"
-            ],
-
-            "safety_score": recommended_prediction.get(
-                "safety_score"
-            ),
-
-            "route_score": recommended_route.get(
-                "route_score"
-            ),
-
-            "distance_m": recommended_route.get(
-                "distance_m"
-            ),
-
-            "reason": (
-                "This route has the highest composite score "
-                "from mapped pedestrian-infrastructure suitability "
-                "indicators and relative distance. This is not a "
-                "guarantee of real-world safety."
-            ),
-
+    # Preserve the underlying Random Forest semantics and its validation
+    # status separately from the composite route preference score.
+    if recommended_route and recommendation:
+        recommended_osm = recommended_route.get("osm_features") or {}
+        recommended_prediction = recommended_osm.get("safety_prediction") or {}
+        recommendation.update({
+            "safety_score": recommended_prediction.get("safety_score"),
             "score_label": recommended_prediction.get(
                 "score_label",
                 "Infrastructure suitability index",
             ),
-
             "score_semantics": recommended_prediction.get(
                 "score_semantics",
                 "pseudo_label_infrastructure_suitability",
             ),
-
             "ground_truth_validated": recommended_prediction.get(
                 "ground_truth_validated",
                 False,
             ),
-
-            "ranking_method": {
-                "infrastructure_suitability_weight": 0.80,
-                "relative_distance_weight": 0.20,
-            },
-
-            "explanation": (
-                recommended_osm.get(
-                    "explanation",
-                    {}
-                )
+            "explanation": recommended_osm.get("explanation", {}),
+            "model_score_semantics": recommended_prediction.get(
+                "score_semantics",
+                "pseudo_label_infrastructure_suitability",
             ),
-        }
+        })
 
     # =========================================================
     # FINAL RESPONSE
@@ -1434,6 +1326,8 @@ async def get_routes(
     "profile": "foot-walking",
     "routing_mode": "online",
     "routing_algorithm": "ors_alternatives",
+    "context_mode": context_mode,
+    "route_ranking": route_ranking,
     "origin": {
         "requested_name": request.start_name,
         "requested": {
