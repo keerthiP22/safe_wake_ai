@@ -22,7 +22,7 @@ The collector queries six categories:
 
 | Category | OSM tag query | Purpose |
 |---|---|---|
-| Pedestrian roads | `highway=*` | Pedestrian-access roads and paths plus road attributes |
+| Pedestrian roads | `highway=*` | Highway ways that pass pedestrian-access filtering; road attributes |
 | Crossings | `highway=crossing` OR `crossing=*` | Crossing locations and mapped crossing attributes |
 | Lit features | `lit=*` | Lighting-related mapped features |
 | Street lamps | `man_made=street_lamp` OR `highway=street_lamp` | Mapped street lamp locations |
@@ -107,7 +107,7 @@ The output includes:
 
 Cleaning preserves OSM identity, element type, original tag JSON, geometry and geometry type. Geometry remains in EPSG:4326. Points, lines and polygons are retained as their original geometry types; building footprints, crossing ways and lit polygons are not collapsed into centroids. Crossing and lamp point coordinates are additionally provided for compatibility with the current training pipeline.
 
-Road features are passed through the shared `pedestrian_edge_decision` access policy. Explicit pedestrian restrictions and excluded road classes are recorded with rejection reasons. Missing attributes stay null. No default sidewalk, width, surface, lighting or crossing value is generated. Duplicate tile results are removed by `(element_type, OSM ID)`.
+Road features are passed through the shared `pedestrian_edge_decision` access policy. Explicit pedestrian restrictions and excluded road classes are recorded with rejection reasons. Missing attributes stay null. No default sidewalk, width, surface, lighting or crossing value is generated. Road rows are restricted to OSM ways before access filtering, so tagged nodes such as crossings and street lamps cannot enter the road-segment dataset. Duplicate tile results are removed by `(element_type, OSM ID)`.
 
 The quality report records row counts, geometry type counts, invalid rows, feature bounds, missing-tag counts, duplicate removal counts, access-filter decisions, source run ID, collection time and output checksums.
 
