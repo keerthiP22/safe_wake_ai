@@ -308,6 +308,23 @@ def build_index(
             "--allow-incomplete-coverage."
         )
 
+    accepted_statuses = {
+        "downloaded", "resumed", "empty", "resumed_empty",
+        "success", "ok", "complete", "completed", "valid_empty",
+    }
+    successful_sources: dict[str, set[tuple[str, str]]] = {}
+    for outcome in collection.get("successful_queries", []):
+        if not isinstance(outcome, dict) or outcome.get("status") not in accepted_statuses:
+            continue
+        category_name = str(outcome.get("category") or "")
+        tile_id = outcome.get("tile_id")
+        query_hash = outcome.get("query_hash")
+        if tile_id is None or not query_hash:
+            continue
+        successful_sources.setdefault(category_name, set()).add(
+            (str(tile_id), str(query_hash))
+        )
+
     fd, temporary_name = tempfile.mkstemp(
         prefix=f".{output_path.name}.",
         suffix=".building.sqlite",
@@ -398,7 +415,20 @@ def build_index(
                 inserted = 0
                 invalid = 0
                 seen: set[tuple[str, str]] = set()
+                source_keys = successful_sources.get(source_category, set())
                 for row in frame.to_dict(orient="records"):
+                    source_tile_id = str(row.get("source_tile_id") or "").strip()
+                    source_query_hash = str(row.get("source_query_hash") or "").strip()
+                    if (
+                        not source_tile_id
+                        or not source_query_hash
+                        or (source_tile_id, source_query_hash) not in source_keys
+                    ):
+                        osm_id_for_error = str(row.get("osm_id") or "<unknown>")
+                        raise ValueError(
+                            f"Cleaned dataset {filename} row {osm_id_for_error} does not map "
+                            "to a successful tile/category query in the supplied collection manifest."
+                        )
                     try:
                         element_type = str(row.get("element_type") or "").strip().lower()
                         osm_id = str(row.get("osm_id") or "").strip()
