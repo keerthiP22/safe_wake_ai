@@ -214,7 +214,14 @@ def _configure_osmnx(
     ox.settings.requests_timeout = timeout_seconds
     ox.settings.overpass_rate_limit = True
     if overpass_endpoint:
-        ox.settings.overpass_endpoint = overpass_endpoint
+        # OSMnx 2.x renamed this setting from overpass_endpoint to
+        # overpass_url. backend/requirements.txt supports OSMnx >=2.0.
+        if hasattr(ox.settings, "overpass_url"):
+            ox.settings.overpass_url = overpass_endpoint
+        elif hasattr(ox.settings, "overpass_endpoint"):
+            ox.settings.overpass_endpoint = overpass_endpoint
+        else:
+            raise RuntimeError("Installed OSMnx exposes no supported Overpass URL setting.")
 
 
 def collect(
@@ -257,7 +264,11 @@ def collect(
 
     tiles = _tile_grid(study_polygon, tile_size_m=tile_size_m)
     osmnx_version = str(getattr(ox, "__version__", "unknown"))
-    requested_endpoint = overpass_endpoint or getattr(ox.settings, "overpass_endpoint", None)
+    requested_endpoint = (
+        overpass_endpoint
+        or getattr(ox.settings, "overpass_url", None)
+        or getattr(ox.settings, "overpass_endpoint", None)
+    )
     # A targeted retry on an existing run must preserve the rest of that run's
     # category scope. Existing category checkpoints will be reused, while the
     # selected category is retried if it is still unresolved.
@@ -277,6 +288,9 @@ def collect(
     completed_pairs = 0
     all_feature_counts: dict[str, int] = {name: 0 for name in categories}
     raw_feature_root = root / "raw"
+    # Keep OSMnx HTTP cache inside this run's ignored raw-data directory so
+    # repeated runs are reproducible and do not pollute the repository root.
+    ox.settings.cache_folder = str(root / "http-cache")
     _configure_osmnx(
         overpass_endpoint=overpass_endpoint,
         timeout_seconds=timeout_seconds,
@@ -286,6 +300,8 @@ def collect(
         "run_id": run_id,
         "pipeline_version": PIPELINE_VERSION,
         "source": "OpenStreetMap via OSMnx features_from_polygon / Overpass",
+        "attribution": "© OpenStreetMap contributors",
+        "license": "Open Database License (ODbL-1.0)",
         "collection_started_at_utc": started_at,
         "collection_timestamp_utc": started_at,
         "coordinate_reference_system": STUDY_AREA_CRS,
@@ -307,6 +323,7 @@ def collect(
             "timeout_seconds": timeout_seconds,
             "overpass_endpoint": requested_endpoint,
             "osmnx_version": osmnx_version,
+            "overpass_rate_limit_respected": True,
         },
         "filtering_rules": {
             "roads": "All highway-tagged OSM features are collected; preprocessing applies the shared conservative pedestrian_edge_decision policy.",
