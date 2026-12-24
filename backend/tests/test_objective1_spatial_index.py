@@ -152,6 +152,74 @@ class Objective1SpatialIndexTests(unittest.TestCase):
             self.assertTrue(context["geometry_handling"]["full_geometry_retained"])
             self.assertTrue(context["provenance"]["source_manifest_present"])
 
+
+    def test_builder_refuses_missing_required_tile_category_pair_even_without_failure_record(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_dir = root / "data"
+            data_dir.mkdir()
+            self._write_cleaned_data(data_dir)
+            manifest_path = root / "collection_manifest.json"
+            self._manifest(manifest_path)
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["successful_queries"] = [
+                item for item in manifest["successful_queries"]
+                if not (
+                    item["tile_id"] == "tile-1"
+                    and item["category"] == "crossings"
+                )
+            ]
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "tile/category queries are missing or unresolved"):
+                build_index(
+                    data_directory=data_dir,
+                    collection_manifest_path=manifest_path,
+                    output_path=root / "context.sqlite",
+                )
+
+    def test_builder_rejects_invalid_core_geometry_rows_by_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_dir = root / "data"
+            data_dir.mkdir()
+            self._write_cleaned_data(data_dir)
+            roads_path = data_dir / "cleaned_bengaluru_pedestrian_roads.csv"
+            roads = pd.read_csv(roads_path)
+            roads.loc[0, "geometry"] = "{not valid geojson"
+            roads.to_csv(roads_path, index=False)
+
+            manifest_path = root / "collection_manifest.json"
+            self._manifest(manifest_path)
+            with self.assertRaisesRegex(ValueError, "invalid rows were found"):
+                build_index(
+                    data_directory=data_dir,
+                    collection_manifest_path=manifest_path,
+                    output_path=root / "context.sqlite",
+                )
+
+    def test_allow_incomplete_coverage_marks_invalid_core_geometry_incomplete(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_dir = root / "data"
+            data_dir.mkdir()
+            self._write_cleaned_data(data_dir)
+            roads_path = data_dir / "cleaned_bengaluru_pedestrian_roads.csv"
+            roads = pd.read_csv(roads_path)
+            roads.loc[0, "geometry"] = "{not valid geojson"
+            roads.to_csv(roads_path, index=False)
+
+            manifest_path = root / "collection_manifest.json"
+            self._manifest(manifest_path)
+            result = build_index(
+                data_directory=data_dir,
+                collection_manifest_path=manifest_path,
+                output_path=root / "context.sqlite",
+                allow_incomplete_coverage=True,
+            )
+            self.assertEqual(result["invalid_required_category_rows"], 1)
+            self.assertFalse(result["context_coverage_complete"])
+
     def test_builder_refuses_unresolved_required_queries_by_default(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
