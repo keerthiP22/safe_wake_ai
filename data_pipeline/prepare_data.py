@@ -360,9 +360,21 @@ def prepare(
     *,
     raw_root: Path,
     run_id: str,
-    output_directory: Path = Path("data"),
-    report_path: Path = Path("data/processed/objective1_data_quality_report.json"),
+    output_directory: Path | None = None,
+    report_path: Path | None = None,
 ) -> dict[str, Any]:
+    # Never overwrite the legacy cleaned CSVs currently used by Objective 2.
+    # Each collection run gets an isolated, reproducible output directory.
+    output_directory = (
+        output_directory.expanduser().resolve()
+        if output_directory is not None
+        else (Path("data/processed") / run_id / "cleaned").resolve()
+    )
+    report_path = (
+        report_path.expanduser().resolve()
+        if report_path is not None
+        else (Path("data/processed") / run_id / "objective1_data_quality_report.json").resolve()
+    )
     raw_root = raw_root.expanduser().resolve()
     run_directory = raw_root / run_id
     manifest_path = run_directory / "collection_metadata.json"
@@ -431,6 +443,7 @@ def prepare(
         "pipeline_version": "1.0.0",
         "run_id": run_id,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "output_directory": str(output_directory),
         "source_collection_manifest": str(manifest_path),
         "source_collection_timestamp_utc": manifest.get("collection_timestamp_utc"),
         "source_snapshot_timestamp": manifest.get("osm_snapshot_timestamp"),
@@ -457,7 +470,7 @@ def prepare(
         })
         quality["datasets"][category] = category_audit
 
-    report_path = report_path.expanduser().resolve()
+    quality["quality_report_path"] = str(report_path)
     atomic_write_json(report_path, quality)
     return quality
 
@@ -466,8 +479,18 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw-root", type=Path, default=Path("data/raw/osm"))
     parser.add_argument("--run-id", required=True)
-    parser.add_argument("--output-directory", type=Path, default=Path("data"))
-    parser.add_argument("--report", type=Path, default=Path("data/processed/objective1_data_quality_report.json"))
+    parser.add_argument(
+        "--output-directory",
+        type=Path,
+        default=None,
+        help="Defaults to data/processed/<run-id>/cleaned to avoid overwriting existing Objective 2 datasets.",
+    )
+    parser.add_argument(
+        "--report",
+        type=Path,
+        default=None,
+        help="Defaults to data/processed/<run-id>/objective1_data_quality_report.json.",
+    )
     return parser
 
 
@@ -483,7 +506,8 @@ def main(argv: list[str] | None = None) -> int:
         "run_id": report["run_id"],
         "datasets": report["datasets"],
         "incomplete_query_count": len(report["failed_or_incomplete_queries"]),
-        "quality_report": str(args.report.resolve()),
+        "output_directory": report["output_directory"],
+        "quality_report": report["quality_report_path"],
     }, indent=2))
     return 0 if not report["failed_or_incomplete_queries"] else 2
 
