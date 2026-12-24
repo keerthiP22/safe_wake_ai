@@ -555,7 +555,7 @@ def collect_osm_data(
                 completed_queries += 1
                 if checkpoint.get("status") == "empty":
                     empty_queries += 1
-                checkpoints[key]["status"] = "resumed"
+                checkpoints[key]["resumed_at_utc"] = utc_now()
                 continue
 
             query_started = utc_now()
@@ -644,14 +644,18 @@ def collect_osm_data(
 
     # A resumed checkpoint may have had an empty status changed to "resumed".
     # Count completed work from the authoritative checkpoint map, not loop counters.
-    completed_statuses = {"downloaded", "empty", "resumed"}
+    completed_statuses = {"downloaded", "empty"}
+    desired_keys = {
+        f"{tile['tile_id']}:{category}"
+        for tile in tiles
+        for category in categories
+    }
     completed_keys = [
-        key for key, value in checkpoints.items()
-        if value.get("status") in completed_statuses
-        and value.get("query_hash") == query_hash(
-            value.get("category"), next(
-                tile["bounds_wsen"] for tile in tiles if tile["tile_id"] == value.get("tile_id")
-            )
+        key for key in desired_keys
+        if checkpoints.get(key, {}).get("status") in completed_statuses
+        and checkpoints[key].get("query_hash") == query_hash(
+            checkpoints[key].get("category"),
+            next(tile["bounds_wsen"] for tile in tiles if tile["tile_id"] == checkpoints[key].get("tile_id")),
         )
     ]
     all_queries_complete = len(completed_keys) == expected_queries
@@ -678,26 +682,6 @@ def collect_osm_data(
     output_hashes: dict[str, str] = {}
     unique_counts: dict[str, int] = {}
     for category in categories:
-        # Include all completed checkpoints for this category, including empty ones
-        # loaded during this run and checkpoints that were not fetched this time.
-        if len(frames_by_category[category]) != len(tiles):
-            for tile in tiles:
-                key = f"{tile['tile_id']}:{category}"
-                if any(
-                    frame is not None and not frame.empty
-                    and frame.attrs.get("_safewalk_tile_key") == key
-                    for frame in frames_by_category[category]
-                ):
-                    continue
-                checkpoint_path = tile_root / category / f"{tile['tile_id']}.geojson"
-                if checkpoint_path.is_file():
-                    frame = _load_tile_checkpoint(checkpoint_path)
-                    frame.attrs["_safewalk_tile_key"] = key
-                    if not any(
-                        existing.attrs.get("_safewalk_tile_key") == key
-                        for existing in frames_by_category[category]
-                    ):
-                        frames_by_category[category].append(frame)
         records, report = normalize_category(category, frames_by_category[category])
         processed_reports[category] = report
         unique_counts[category] = len(records)
