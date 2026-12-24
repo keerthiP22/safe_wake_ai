@@ -75,6 +75,25 @@ class OfflineRouteTests(unittest.TestCase):
         self.assertEqual(result["routing_mode"], "offline")
         self.assertEqual(result["routing_algorithm"], "both")
         self.assertEqual(set(result["algorithm_comparison"]["algorithms"]), {"yen", "mps1999"})
+        basis = result["algorithm_comparison"]["comparison_basis"]
+        self.assertTrue(basis["same_graph"])
+        self.assertEqual(basis["graph_node_count"], self.graph.number_of_nodes())
+        self.assertEqual(basis["graph_edge_count"], self.graph.number_of_edges())
+        self.assertEqual(basis["edge_weight"], "length")
+        self.assertEqual(basis["edge_weight_unit"], "metres")
+        self.assertEqual(basis["requested_k_per_algorithm"], 3)
+        self.assertEqual(basis["benchmark_repetitions"], 3)
+        self.assertEqual(basis["execution_time_statistic"], "median")
+        for metrics in result["algorithm_comparison"]["algorithms"].values():
+            self.assertEqual(metrics["benchmark_run_count"], 3)
+            self.assertLessEqual(
+                metrics["execution_time_min_ms"],
+                metrics["execution_time_median_ms"],
+            )
+            self.assertLessEqual(
+                metrics["execution_time_median_ms"],
+                metrics["execution_time_max_ms"],
+            )
         self.assertGreaterEqual(result["navigable_route_count"], 1)
         self.assertTrue(all(route["geometry"]["type"] == "LineString" for route in result["routes"]))
         self.assertTrue(all(route["infrastructure_suitability"]["status"] == "unavailable" for route in result["routes"]))
