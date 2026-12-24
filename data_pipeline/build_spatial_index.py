@@ -35,6 +35,7 @@ REQUIRED_OBJECTIVE1_SOURCE_CATEGORIES = (
     "pedestrian_roads", "crossings", "lit_features",
     "street_lamps", "buildings", "establishments",
 )
+REQUIRED_OBJECTIVE1_DATASET_CATEGORIES = tuple(CATEGORY_INPUTS)
 SCHEMA_VERSION = 2
 
 
@@ -401,7 +402,7 @@ def build_index(
             for category, (filename, source_category) in CATEGORY_INPUTS.items():
                 path = data_directory / filename
                 if not path.is_file():
-                    if category in REQUIRED_OBJECTIVE1_SOURCE_CATEGORIES:
+                    if category in REQUIRED_OBJECTIVE1_DATASET_CATEGORIES:
                         missing_required_datasets.append(filename)
                     if category in REQUIRED_CONTEXT_CATEGORIES:
                         missing_context_datasets.append(filename)
