@@ -501,6 +501,18 @@ def build_index(
                     "--allow-incomplete-coverage."
                 )
 
+            route_context_data_quality_complete = (
+                invalid_required_total == 0 and not missing_context_datasets
+            )
+            context_manifest["route_context_data_quality"] = {
+                "complete": route_context_data_quality_complete,
+                "invalid_required_category_rows": invalid_required_total,
+                "missing_context_datasets": missing_context_datasets,
+            }
+            if not route_context_data_quality_complete:
+                context_manifest["query_completion"]["all_categories_complete"] = False
+                context_manifest["query_completion"]["all_tiles_covered"] = False
+
             # Source manifest is an input artifact itself.
             collection_hash = sha256_file(collection_manifest_path)
             data_hashes = {
