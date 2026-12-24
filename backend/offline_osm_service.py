@@ -12,6 +12,7 @@ import json
 import math
 import os
 from pathlib import Path
+import statistics
 import time
 from typing import Any
 
@@ -350,15 +351,33 @@ def build_offline_route_response(
     algorithms = ["yen", "mps1999"] if algorithm == "both" else [algorithm]
     algorithm_results: dict[str, dict[str, Any]] = {}
     candidates: list[tuple[str, int, RoutePath]] = []
+    benchmark_runs = 3
 
     for name in algorithms:
-        started = time.perf_counter()
+        elapsed_samples: list[float] = []
+        paths: list[RoutePath] = []
         try:
-            paths = generate_local_routes(graph, origin["node"], destination["node"], name, k, weight="length")
-            elapsed_ms = (time.perf_counter() - started) * 1000.0
+            for _ in range(benchmark_runs):
+                started = time.perf_counter()
+                measured_paths = generate_local_routes(
+                    graph,
+                    origin["node"],
+                    destination["node"],
+                    name,
+                    k,
+                    weight="length",
+                )
+                elapsed_samples.append((time.perf_counter() - started) * 1000.0)
+                paths = measured_paths
+
+            median_ms = statistics.median(elapsed_samples)
             algorithm_results[name] = {
                 "status": "ok" if paths else "no_route",
-                "execution_time_ms": round(elapsed_ms, 3),
+                "execution_time_ms": round(median_ms, 3),
+                "execution_time_median_ms": round(median_ms, 3),
+                "execution_time_min_ms": round(min(elapsed_samples), 3),
+                "execution_time_max_ms": round(max(elapsed_samples), 3),
+                "benchmark_run_count": len(elapsed_samples),
                 "returned_candidate_count": len(paths),
                 "requested_candidate_count": k,
                 "path_semantics": "loopless_paths" if name == "yen" else "unconstrained_walks",
@@ -366,10 +385,14 @@ def build_offline_route_response(
             }
             candidates.extend((name, rank, path) for rank, path in enumerate(paths, start=1))
         except RouteAlgorithmError as exc:
-            elapsed_ms = (time.perf_counter() - started) * 1000.0
+            elapsed_ms = (sum(elapsed_samples) / len(elapsed_samples)) if elapsed_samples else 0.0
             algorithm_results[name] = {
                 "status": "unavailable",
                 "execution_time_ms": round(elapsed_ms, 3),
+                "execution_time_median_ms": round(statistics.median(elapsed_samples), 3) if elapsed_samples else 0.0,
+                "execution_time_min_ms": round(min(elapsed_samples), 3) if elapsed_samples else 0.0,
+                "execution_time_max_ms": round(max(elapsed_samples), 3) if elapsed_samples else 0.0,
+                "benchmark_run_count": len(elapsed_samples),
                 "returned_candidate_count": 0,
                 "requested_candidate_count": k,
                 "path_semantics": "loopless_paths" if name == "yen" else "unconstrained_walks",
@@ -410,6 +433,10 @@ def build_offline_route_response(
             },
             "algorithm_metrics": {
                 "execution_time_ms": algorithm_results[name]["execution_time_ms"],
+                "execution_time_median_ms": algorithm_results[name]["execution_time_median_ms"],
+                "execution_time_min_ms": algorithm_results[name]["execution_time_min_ms"],
+                "execution_time_max_ms": algorithm_results[name]["execution_time_max_ms"],
+                "benchmark_run_count": algorithm_results[name]["benchmark_run_count"],
                 "returned_candidate_count": algorithm_results[name]["returned_candidate_count"],
                 "repeated_node_count": repeated_nodes,
                 "loopless": path.loopless,
@@ -469,6 +496,18 @@ def build_offline_route_response(
         } if recommended else None),
         "algorithm_comparison": {
             "algorithms": algorithm_results,
+            "comparison_basis": {
+                "same_graph": True,
+                "graph_node_count": graph.number_of_nodes(),
+                "graph_edge_count": graph.number_of_edges(),
+                "origin_node": str(origin["node"]),
+                "destination_node": str(destination["node"]),
+                "edge_weight": "length",
+                "edge_weight_unit": "metres",
+                "requested_k_per_algorithm": k,
+                "benchmark_repetitions": benchmark_runs,
+                "execution_time_statistic": "median",
+            },
             "route_diversity": round(diversity, 4),
             "candidate_count": len(route_records),
             "navigation_eligible_count": len(eligible),
