@@ -46,6 +46,7 @@ import {
   Popup,
   TileLayer,
   useMap,
+  useMapEvents,
 } from "react-leaflet";
 
 import "leaflet/dist/leaflet.css";
@@ -786,6 +787,36 @@ function RecenterControl({
       <Crosshair className="h-5 w-5" />
     </button>
   );
+}
+
+function DestinationMapClickHandler({
+  selected,
+  onSelect,
+}: {
+  selected: Coordinates | null;
+  onSelect: (coordinates: Coordinates) => void;
+}) {
+  const map = useMapEvents({
+    click(event) {
+      onSelect({
+        latitude: event.latlng.lat,
+        longitude: event.latlng.lng,
+      });
+    },
+  });
+
+  useEffect(() => {
+    if (!selected) return;
+    map.panTo([selected.latitude, selected.longitude], { animate: true });
+  }, [map, selected?.latitude, selected?.longitude]);
+
+  return selected ? (
+    <Marker
+      position={[selected.latitude, selected.longitude]}
+      icon={destinationIcon}
+      alt="Map-selected destination"
+    />
+  ) : null;
 }
 
 function AppMap({
