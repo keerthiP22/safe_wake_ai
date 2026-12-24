@@ -279,6 +279,23 @@ class Objective1SpatialIndexTests(unittest.TestCase):
             self.assertFalse(result["data_collection_complete"])
             self.assertTrue(result["context_coverage_complete"])
 
+    def test_builder_refuses_missing_road_dataset_by_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_dir = root / "data"
+            data_dir.mkdir()
+            self._write_cleaned_data(data_dir)
+            (data_dir / "cleaned_bengaluru_pedestrian_roads.csv").unlink()
+            manifest_path = root / "collection_manifest.json"
+            self._manifest(manifest_path)
+
+            with self.assertRaisesRegex(FileNotFoundError, "Required Objective 1 cleaned OSM dataset"):
+                build_index(
+                    data_directory=data_dir,
+                    collection_manifest_path=manifest_path,
+                    output_path=root / "context.sqlite",
+                )
+
     def test_builder_refuses_missing_required_tile_category_pair_even_without_failure_record(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
