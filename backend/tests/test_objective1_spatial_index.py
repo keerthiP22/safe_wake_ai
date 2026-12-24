@@ -66,7 +66,18 @@ class Objective1SpatialIndexTests(unittest.TestCase):
                 "original_tags_json": json.dumps({"amenity": "cafe", "name": "Test Cafe"}),
             }]),
         }
+        category_by_filename = {
+            "cleaned_bengaluru_pedestrian_roads.csv": "pedestrian_roads",
+            "cleaned_bengaluru_crossings.csv": "crossings",
+            "cleaned_bengaluru_street_lamps.csv": "street_lamps",
+            "cleaned_bengaluru_lit_features.csv": "lit_features",
+            "cleaned_bengaluru_buildings.csv": "buildings",
+            "cleaned_bengaluru_establishments.csv": "establishments",
+        }
         for filename, frame in frames.items():
+            category = category_by_filename[filename]
+            frame["source_tile_id"] = "tile-1"
+            frame["source_query_hash"] = f"hash-{category}"
             frame.to_csv(root / filename, index=False)
 
     def _manifest(self, path: Path):
@@ -94,7 +105,12 @@ class Objective1SpatialIndexTests(unittest.TestCase):
                 "establishments": {"tags_union": {"amenity": True, "healthcare": True, "shop": True, "tourism": True, "leisure": True}},
             },
             "successful_queries": [
-                {"tile_id": "tile-1", "category": category, "status": "downloaded"}
+                {
+                    "tile_id": "tile-1",
+                    "category": category,
+                    "status": "downloaded",
+                    "query_hash": f"hash-{category}",
+                }
                 for category in categories
             ],
             "failed_or_incomplete_queries": [],
@@ -106,6 +122,26 @@ class Objective1SpatialIndexTests(unittest.TestCase):
             },
         }
         path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    def test_builder_rejects_cleaned_rows_from_a_different_collection_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_dir = root / "data"
+            data_dir.mkdir()
+            self._write_cleaned_data(data_dir)
+            roads_path = data_dir / "cleaned_bengaluru_pedestrian_roads.csv"
+            roads = pd.read_csv(roads_path)
+            roads.loc[0, "source_query_hash"] = "hash-from-another-run"
+            roads.to_csv(roads_path, index=False)
+
+            manifest_path = root / "collection_manifest.json"
+            self._manifest(manifest_path)
+            with self.assertRaisesRegex(ValueError, "does not map to a successful tile/category query"):
+                build_index(
+                    data_directory=data_dir,
+                    collection_manifest_path=manifest_path,
+                    output_path=root / "context.sqlite",
+                )
 
     def test_builder_creates_consistent_rtree_and_complete_route_coverage(self):
         with tempfile.TemporaryDirectory() as directory:
