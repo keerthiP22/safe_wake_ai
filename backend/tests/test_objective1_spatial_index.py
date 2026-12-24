@@ -48,6 +48,23 @@ class Objective1SpatialIndexTests(unittest.TestCase):
                 "geometry": _geometry(mapping(LineString([(77.604, 12.971), (77.607, 12.971)]))),
                 "original_tags_json": json.dumps({"lit": "yes"}),
             }]),
+            "cleaned_bengaluru_buildings.csv": pd.DataFrame([{
+                "osm_id": "way/500",
+                "element_type": "way",
+                "geometry_type": "Polygon",
+                "geometry": _geometry(mapping(__import__("shapely.geometry", fromlist=["Polygon"]).Polygon([
+                    (77.604, 12.972), (77.605, 12.972), (77.605, 12.973),
+                    (77.604, 12.973), (77.604, 12.972),
+                ]))),
+                "original_tags_json": json.dumps({"building": "yes", "name": "Test Building"}),
+            }]),
+            "cleaned_bengaluru_establishments.csv": pd.DataFrame([{
+                "osm_id": "node/600",
+                "element_type": "node",
+                "geometry_type": "Point",
+                "geometry": _geometry(mapping(Point(77.607, 12.972))),
+                "original_tags_json": json.dumps({"amenity": "cafe", "name": "Test Cafe"}),
+            }]),
         }
         for filename, frame in frames.items():
             frame.to_csv(root / filename, index=False)
@@ -56,7 +73,7 @@ class Objective1SpatialIndexTests(unittest.TestCase):
         tile_bounds = [77.59, 12.96, 77.62, 12.98]
         west, south, east, north = tile_bounds
         ring = [[west, south], [east, south], [east, north], [west, north], [west, south]]
-        categories = ["pedestrian_roads", "crossings", "street_lamps", "lit_features"]
+        categories = ["pedestrian_roads", "crossings", "street_lamps", "lit_features", "buildings", "establishments"]
         manifest = {
             "run_id": "index-fixture",
             "source": "OpenStreetMap fixture",
@@ -73,6 +90,8 @@ class Objective1SpatialIndexTests(unittest.TestCase):
                 "crossings": {"tags_union": {"highway": "crossing", "crossing": True}},
                 "street_lamps": {"tags_union": {"man_made": "street_lamp", "highway": "street_lamp"}},
                 "lit_features": {"tags_union": {"lit": True}},
+                "buildings": {"tags_union": {"building": True}},
+                "establishments": {"tags_union": {"amenity": True, "healthcare": True, "shop": True, "tourism": True, "leisure": True}},
             },
             "successful_queries": [
                 {"tile_id": "tile-1", "category": category, "status": "downloaded"}
@@ -82,8 +101,8 @@ class Objective1SpatialIndexTests(unittest.TestCase):
             "query_completion": {
                 "all_categories_complete": True,
                 "all_tiles_covered": True,
-                "completed_tile_category_queries": 4,
-                "expected_tile_category_queries": 4,
+                "completed_tile_category_queries": 6,
+                "expected_tile_category_queries": 6,
             },
         }
         path.write_text(json.dumps(manifest), encoding="utf-8")
@@ -105,7 +124,7 @@ class Objective1SpatialIndexTests(unittest.TestCase):
             )
 
             self.assertEqual(result["integrity_check"], "ok")
-            self.assertEqual(result["feature_count"], 4)
+            self.assertEqual(result["feature_count"], 6)
             self.assertTrue(result["context_coverage_complete"])
             self.assertTrue(output.is_file())
 
@@ -113,8 +132,8 @@ class Objective1SpatialIndexTests(unittest.TestCase):
             try:
                 record_count = connection.execute("SELECT COUNT(*) FROM feature_records").fetchone()[0]
                 rtree_count = connection.execute("SELECT COUNT(*) FROM feature_rtree").fetchone()[0]
-                self.assertEqual(record_count, 4)
-                self.assertEqual(rtree_count, 4)
+                self.assertEqual(record_count, 6)
+                self.assertEqual(rtree_count, 6)
                 self.assertEqual(
                     connection.execute("PRAGMA integrity_check").fetchone()[0],
                     "ok",
