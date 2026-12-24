@@ -702,6 +702,9 @@ def collect_osm_data(
         "collection_started_at_utc": started_at,
         "collection_finished_at_utc": finished_at,
         "source": "OpenStreetMap via OSMnx features_from_polygon / Overpass",
+        "attribution": "OpenStreetMap contributors",
+        "license": "Open Database License (ODbL-1.0)",
+        "overpass_endpoint": str(getattr(ox.settings, "overpass_url", "unknown")),
         "osm_snapshot_timestamp": None,
         "osm_snapshot_note": (
             "No exact Overpass snapshot timestamp is claimed; collection start/end times are recorded."
