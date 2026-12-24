@@ -302,9 +302,10 @@ def build_index(
     )
     if not data_collection_complete and not allow_incomplete_coverage:
         raise ValueError(
-            "The full Objective 1 collection is incomplete: every tile/category query for "
-            "roads, crossings, lighting, street lamps, buildings and establishments must "
-            "complete. Resolve missing queries or explicitly use --allow-incomplete-coverage."
+            "The full Objective 1 collection is incomplete: required tile/category queries "
+            "are missing or unresolved, including roads, crossings, lighting, street lamps, "
+            "buildings or establishments. Resolve them or explicitly use "
+            "--allow-incomplete-coverage."
         )
 
     fd, temporary_name = tempfile.mkstemp(
