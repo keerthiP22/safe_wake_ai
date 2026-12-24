@@ -54,3 +54,10 @@ Thumbs.db
 
 backend/.env
 artifacts/safe-pedestrian-route/.env.local
+
+# Large OSM source extracts, query checkpoints and local spatial databases
+/data/raw/
+/data/recollected/
+/data/offline/*.sqlite
+/data/offline/*.sqlite-*
+*.sqlite-journal
