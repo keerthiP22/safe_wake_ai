@@ -124,7 +124,7 @@ def _read_collection_manifest(path: Path) -> dict[str, Any]:
 
 
 def _collection_scope_complete(collection: dict[str, Any], categories: tuple[str, ...]) -> tuple[bool, int, int]:
-    """Verify one successful outcome per tile/category pair, including empty results."""
+    """Verify one and only one successful outcome per required tile/category pair."""
     tiles = collection.get("tiles")
     definitions = collection.get("query_definitions")
     successes = collection.get("successful_queries")
@@ -133,31 +133,55 @@ def _collection_scope_complete(collection: dict[str, Any], categories: tuple[str
         return False, 0, 0
     if not isinstance(definitions, dict) or not set(categories).issubset(definitions):
         return False, 0, len(tiles) * len(categories)
-    expected = {
-        (str(tile.get("tile_id")), category)
+    tile_ids = [
+        str(tile.get("tile_id"))
         for tile in tiles
         if isinstance(tile, dict) and tile.get("tile_id") is not None
-        for category in categories
+    ]
+    expected = {(tile_id, category) for tile_id in tile_ids for category in categories}
+    if len(tile_ids) != len(tiles) or len(expected) != len(tiles) * len(categories):
+        return False, 0, len(tiles) * len(categories)
+    successful_statuses = {
+        "downloaded", "resumed", "empty", "resumed_empty",
+        "success", "ok", "complete", "completed", "valid_empty",
     }
-    successful_statuses = {"downloaded", "resumed", "empty", "resumed_empty", "success", "ok", "complete", "completed", "valid_empty"}
-    successful_pairs = {
-        (str(item.get("tile_id")), str(item.get("category")))
-        for item in (successes if isinstance(successes, list) else [])
-        if isinstance(item, dict)
-        and item.get("tile_id") is not None
-        and item.get("category") in categories
-        and str(item.get("status") or "").strip().lower() in successful_statuses
-    }
+    successful_pairs: list[tuple[str, str]] = []
+    invalid_outcome = False
+    for item in successes if isinstance(successes, list) else []:
+        if not isinstance(item, dict):
+            invalid_outcome = True
+            continue
+        category = str(item.get("category") or "")
+        tile_id = item.get("tile_id")
+        pair = (str(tile_id), category) if tile_id is not None else None
+        if pair not in expected:
+            continue
+        if str(item.get("status") or "").strip().lower() not in successful_statuses:
+            invalid_outcome = True
+            continue
+        successful_pairs.append(pair)
+    successful_set = set(successful_pairs)
+    has_duplicates = len(successful_pairs) != len(successful_set)
     unresolved_items = unresolved if isinstance(unresolved, list) else [unresolved]
-    has_unresolved = any(
-        not isinstance(item, dict)
-        or item.get("tile_id") is None
-        or item.get("category") not in categories
-        or (str(item.get("tile_id")), str(item.get("category"))) in expected
-        for item in unresolved_items
+    has_unresolved = False
+    for item in unresolved_items:
+        if not isinstance(item, dict) or item.get("tile_id") is None:
+            has_unresolved = True
+            continue
+        pair = (str(item.get("tile_id")), str(item.get("category") or ""))
+        # A separately collected optional category must not invalidate a
+        # narrower route-context scope; the full six-category scope includes it.
+        if pair in expected:
+            has_unresolved = True
+    completed = len(expected & successful_set)
+    complete = (
+        bool(expected)
+        and expected.issubset(successful_set)
+        and not has_duplicates
+        and not invalid_outcome
+        and not has_unresolved
     )
-    completed = len(expected & successful_pairs)
-    return bool(expected) and expected.issubset(successful_pairs) and not has_unresolved, completed, len(expected)
+    return complete, completed, len(expected)
 
 
 def _context_coverage_manifest(collection: dict[str, Any]) -> dict[str, Any]:
