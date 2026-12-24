@@ -140,6 +140,18 @@ def _build_overpass_query(
   /* Explicitly lit features */
   way["highway"]["lit"]
     (around:{buffer_meters},{line_points});
+
+  /* Named establishments and public-facing places near this route */
+  nwr["amenity"]
+    (around:{buffer_meters},{line_points});
+  nwr["healthcare"]
+    (around:{buffer_meters},{line_points});
+  nwr["shop"]
+    (around:{buffer_meters},{line_points});
+  nwr["tourism"]
+    (around:{buffer_meters},{line_points});
+  nwr["leisure"]
+    (around:{buffer_meters},{line_points});
 );
 
 /* IMPORTANT:
@@ -215,6 +227,7 @@ async def query_route_features(
                 "element_count": len(elements),
                 "elements": elements,
                 "source": endpoint,
+                "buffer_meters": float(buffer_meters),
                 "cached": False,
             }
             if len(_ROUTE_FEATURE_CACHE) >= ROUTE_FEATURE_CACHE_MAX_ENTRIES:
@@ -329,6 +342,56 @@ def _classify_road_type(
         return "pedestrian"
 
     return "other"
+
+
+def _extract_establishment_distribution(
+    elements: Iterable[dict[str, Any]],
+) -> dict[str, Any]:
+    """Count unique named OSM establishments by one primary tag family."""
+    precedence = ("amenity", "healthcare", "shop", "tourism", "leisure")
+    seen: set[tuple[str, int]] = set()
+    by_category: dict[str, dict[str, int]] = {}
+
+    for element in elements:
+        if not isinstance(element, dict):
+            continue
+        element_type = element.get("type")
+        element_id = element.get("id")
+        if not isinstance(element_type, str) or not isinstance(element_id, int):
+            continue
+        identity = (element_type, element_id)
+        if identity in seen:
+            continue
+        tags = element.get("tags")
+        if not isinstance(tags, dict):
+            continue
+        name = tags.get("name") or tags.get("name:en") or tags.get("int_name")
+        if not isinstance(name, str) or not name.strip():
+            continue
+
+        primary_key = next(
+            (key for key in precedence if isinstance(tags.get(key), str) and tags[key].strip()),
+            None,
+        )
+        if primary_key is None:
+            continue
+
+        seen.add(identity)
+        tag_value = tags[primary_key].strip().lower()
+        category_counts = by_category.setdefault(primary_key, {})
+        category_counts[tag_value] = category_counts.get(tag_value, 0) + 1
+
+    total = sum(sum(values.values()) for values in by_category.values())
+    return {
+        "status": "available" if total else "no_named_features_mapped",
+        "count": total,
+        "by_category": by_category,
+        "counting_rule": "unique_named_osm_element_primary_tag",
+        "interpretation": (
+            "Mapped named places in the route corridor; not proof of opening hours, "
+            "occupancy, pedestrian activity or safety."
+        ),
+    }
 
 
 def extract_route_features(
@@ -704,6 +767,9 @@ def extract_route_features(
                 sidewalk_unknown,
 
         },
+
+        "establishment_distribution":
+            _extract_establishment_distribution(elements),
     }
 
 
