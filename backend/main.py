@@ -1275,6 +1275,20 @@ async def get_routes(
                 or "OpenStreetMap feature data was temporarily unavailable."
             )
 
+        establishment = route.get("establishment_distribution")
+        route_distance_m = route.get("distance_m")
+        if (
+            isinstance(establishment, dict)
+            and isinstance(establishment.get("count"), int)
+            and isinstance(route_distance_m, (int, float))
+            and route_distance_m > 0
+        ):
+            establishment["places_per_km"] = round(
+                establishment["count"] / (route_distance_m / 1000.0),
+                3,
+            )
+            establishment["density_unit"] = "named_mapped_places_per_km"
+
         routes.append(route)
 
     # =========================================================
