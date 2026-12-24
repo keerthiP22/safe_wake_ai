@@ -253,9 +253,11 @@ class Objective1PreprocessingTests(unittest.TestCase):
                 "successful_queries": [
                     {"tile_id": "tile-1", "category": "pedestrian_roads",
                      "status": "downloaded", "feature_file": "raw/pedestrian_roads/tile-1.geojson",
+                     "query_hash": "roads-query-hash",
                      "feature_file_sha256": sha256_file(run_root / "raw" / "pedestrian_roads" / "tile-1.geojson")},
                     {"tile_id": "tile-1", "category": "crossings",
                      "status": "downloaded", "feature_file": "raw/crossings/tile-1.geojson",
+                     "query_hash": "crossings-query-hash",
                      "feature_file_sha256": sha256_file(run_root / "raw" / "crossings" / "tile-1.geojson")},
                 ],
                 "failed_or_incomplete_queries": [],
@@ -278,6 +280,8 @@ class Objective1PreprocessingTests(unittest.TestCase):
             self.assertEqual(roads_frame.loc[0, "osm_id"], "way/101")
             self.assertEqual(roads_frame.loc[0, "road_type"], "footway")
             self.assertEqual(roads_frame.loc[0, "foot_access"], "yes")
+            self.assertEqual(roads_frame.loc[0, "source_tile_id"], "tile-1")
+            self.assertEqual(roads_frame.loc[0, "source_query_hash"], "roads-query-hash")
             self.assertEqual(json.loads(roads_frame.loc[0, "geometry"])["type"], "LineString")
             self.assertEqual(len(crossing_frame), 1)
             self.assertEqual(crossing_frame.loc[0, "osm_id"], "way/201")
