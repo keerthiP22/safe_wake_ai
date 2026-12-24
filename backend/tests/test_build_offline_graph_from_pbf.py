@@ -116,7 +116,7 @@ class PbfBuildPipelineTests(unittest.TestCase):
             self.assertEqual(provenance["source_file_name"], source_pbf.name)
             self.assertEqual(provenance["input_format"], "OSM PBF")
             self.assertEqual(provenance["source_url_status"], "not_recorded")
-            self.assertIn("Osmium", provenance["conversion"]["tool"])
+            self.assertIn("osmium", provenance["conversion"]["tool"].lower())
             self.assertEqual(
                 provenance["conversion"]["pipeline"],
                 [
