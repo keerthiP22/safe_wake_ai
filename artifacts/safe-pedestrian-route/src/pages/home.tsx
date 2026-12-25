@@ -17,6 +17,8 @@ import {
   Square,
   Route as RouteIcon,
   Search,
+  Mic,
+  MicOff,
   ShieldCheck,
   Sparkles,
   TriangleAlert,
@@ -46,6 +48,7 @@ import {
   Popup,
   TileLayer,
   useMap,
+  useMapEvents,
 } from "react-leaflet";
 
 import "leaflet/dist/leaflet.css";
@@ -760,6 +763,36 @@ function FitMapToView({
   return null;
 }
 
+function DestinationMapClickHandler({
+  selected,
+  onSelect,
+}: {
+  selected: Coordinates | null;
+  onSelect: (coordinates: Coordinates) => void;
+}) {
+  const map = useMapEvents({
+    click(event) {
+      onSelect({
+        latitude: event.latlng.lat,
+        longitude: event.latlng.lng,
+      });
+    },
+  });
+
+  useEffect(() => {
+    if (!selected) return;
+    map.panTo([selected.latitude, selected.longitude], { animate: true });
+  }, [map, selected?.latitude, selected?.longitude]);
+
+  return selected ? (
+    <Marker
+      position={[selected.latitude, selected.longitude]}
+      icon={destinationIcon}
+      alt="Map-selected destination"
+    />
+  ) : null;
+}
+
 function RecenterControl({
   liveLocation,
 }: {
@@ -932,8 +965,9 @@ function AppMap({
       {routes.length > 1 && (
         <div className="pointer-events-none absolute left-4 top-4 z-[500]">
           <div className="rounded-full border border-border bg-card/95 px-3.5 py-1.5 text-xs font-bold shadow-lg backdrop-blur">
-            <span className="mr-2 inline-block h-2.5 w-2.5 rounded-full bg-emerald-600" />
-            Safer routes shown in green
+            {routes.some((route) => route.algorithm === "yen" || route.algorithm === "mps1999")
+              ? "Blue: Yen · Orange: MPS 1999"
+              : "Route alternatives · select a route below"}
           </div>
         </div>
       )}
@@ -1020,6 +1054,25 @@ export default function Home() {
   const [activeIndex, setActiveIndex] = useState(-1);
   const [searchError, setSearchError] = useState("");
   const toContainerRef = useRef<HTMLDivElement | null>(null);
+  const [voiceSearchListening, setVoiceSearchListening] = useState(false);
+  const [voiceSearchMessage, setVoiceSearchMessage] = useState("");
+  const voiceRecognitionRef = useRef<any>(null);
+  const [destinationMapPickerOpen, setDestinationMapPickerOpen] = useState(false);
+  const [mapPickedDestination, setMapPickedDestination] = useState<Coordinates | null>(null);
+  const [recentDestinations, setRecentDestinations] = useState<SearchResult[]>(() => {
+    try {
+      const stored = JSON.parse(window.localStorage.getItem("safewalk.recent-destinations.v1") || "[]");
+      return Array.isArray(stored)
+        ? stored.filter((place) =>
+            place && typeof place.place_name === "string"
+            && Number.isFinite(Number(place.latitude))
+            && Number.isFinite(Number(place.longitude))
+          ).slice(0, 5)
+        : [];
+    } catch {
+      return [];
+    }
+  });
 
   const [response, setResponse] = useState<RouteResponse | null>(null);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
@@ -1039,6 +1092,7 @@ export default function Home() {
   useEffect(() => () => {
     routeRequestControllerRef.current?.abort();
     routeRequestControllerRef.current = null;
+    voiceRecognitionRef.current?.stop?.();
   }, []);
 
   /*
@@ -1134,8 +1188,8 @@ export default function Home() {
         if ((e as Error).name === "AbortError" || controller.signal.aborted) {
           return;
         }
-        setSearchResults([]);
-        setSearchError((e as Error).message || "Destination search failed.");
+        setSearchResults((current) => current.length ? current : localOfflineSearch(query, offlinePlacesCache ?? OFFLINE_PLACES));
+        setSearchError("Online place search is temporarily unavailable. You can still use saved places, try a nearby category, or choose a point on the map.");
       } finally {
         if (!controller.signal.aborted) {
           setSearching(false);
@@ -1839,6 +1893,113 @@ export default function Home() {
     setShowResults(false);
     setActiveIndex(-1);
     setError("");
+
+    setRecentDestinations((current) => {
+      const next = [
+        place,
+        ...current.filter((item) =>
+          item.place_name !== place.place_name
+          || item.latitude !== place.latitude
+          || item.longitude !== place.longitude
+        ),
+      ].slice(0, 5);
+      try {
+        window.localStorage.setItem("safewalk.recent-destinations.v1", JSON.stringify(next));
+      } catch {
+        // Recent destinations are a convenience; storage may be unavailable.
+      }
+      return next;
+    });
+  }
+
+  function startVoiceDestinationSearch() {
+    const speechWindow = window as any;
+    const Recognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+    if (!Recognition) {
+      setVoiceSearchMessage("Voice search is not supported in this browser. Use Chrome or type your destination.");
+      return;
+    }
+
+    voiceRecognitionRef.current?.stop?.();
+    const recognition = new Recognition();
+    voiceRecognitionRef.current = recognition;
+    recognition.lang = "en-IN";
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 3;
+
+    recognition.onstart = () => {
+      setVoiceSearchListening(true);
+      setVoiceSearchMessage("Listening… say a place name or address.");
+      setSearchError("");
+      setShowResults(false);
+    };
+    recognition.onresult = (event: any) => {
+      const transcript = String(event.results?.[0]?.[0]?.transcript ?? "").trim();
+      if (!transcript) {
+        setVoiceSearchMessage("I couldn't hear a destination. Please try again or type it.");
+        return;
+      }
+      setDestination(null);
+      setResponse(null);
+      setDestinationQuery(transcript);
+      setShowResults(true);
+      setVoiceSearchMessage(`Heard: “${transcript}” · choose the matching place below.`);
+    };
+    recognition.onerror = (event: any) => {
+      const reason = event?.error === "not-allowed"
+        ? "Microphone permission was blocked. Allow microphone access in your browser settings."
+        : event?.error === "no-speech"
+          ? "No speech detected. Try speaking a little closer to the microphone."
+          : "Voice search couldn't start. You can still type or choose a point on the map.";
+      setVoiceSearchMessage(reason);
+      setVoiceSearchListening(false);
+    };
+    recognition.onend = () => {
+      setVoiceSearchListening(false);
+    };
+
+    try {
+      recognition.start();
+    } catch {
+      setVoiceSearchListening(false);
+      setVoiceSearchMessage("Voice search is already active. Finish or cancel the current recording first.");
+    }
+  }
+
+  function stopVoiceDestinationSearch() {
+    voiceRecognitionRef.current?.stop?.();
+    setVoiceSearchListening(false);
+  }
+
+  function openDestinationMapPicker() {
+    setMapPickedDestination(
+      destination
+        ? { latitude: destination.latitude, longitude: destination.longitude }
+        : null,
+    );
+    setShowResults(false);
+    setSearchError("");
+    setDestinationMapPickerOpen(true);
+  }
+
+  function closeDestinationMapPicker() {
+    setDestinationMapPickerOpen(false);
+    setMapPickedDestination(null);
+  }
+
+  function confirmMapPickedDestination() {
+    if (!mapPickedDestination) return;
+    const latitude = mapPickedDestination.latitude;
+    const longitude = mapPickedDestination.longitude;
+    selectDestination({
+      place_name: `Map pin · ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
+      latitude,
+      longitude,
+      type: "map_pin",
+      category: "Map selection",
+    });
+    closeDestinationMapPicker();
   }
 
   function clearDestination() {
@@ -3287,7 +3448,7 @@ export default function Home() {
                       <p className="mt-1 text-sm text-muted-foreground">
                         {typeof selectedScore === "number" && Number.isFinite(selectedScore)
                           ? "Relative pedestrian infrastructure suitability"
-                          : selectedRoute.osm_error ?? "Infrastructure scoring was withheld; this route is shown without a suitability ranking."}
+                          : "An infrastructure score is not available for this route yet. Its distance and geometry are shown, but SafeWalk will not guess a suitability rating."}
                       </p>
                     </div>
                   </div>
@@ -3322,7 +3483,7 @@ export default function Home() {
                   <p className="mt-2 text-sm leading-6 text-muted-foreground">
                     {selectedRoute.route_score !== undefined
                       ? response.recommendation?.reason ?? "This route was ranked using its available infrastructure score and relative distance."
-                      : selectedRoute.osm_error ?? "No suitability ranking was produced for this route. It is displayed with its available route information only."}
+                      : "No infrastructure ranking was produced because the available route evidence or scoring coverage is incomplete."}
                   </p>
 
                   {positiveReasons.length > 0 && (
