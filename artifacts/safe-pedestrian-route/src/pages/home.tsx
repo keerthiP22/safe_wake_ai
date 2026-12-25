@@ -3272,7 +3272,7 @@ export default function Home() {
                   </div>
 
                   <div className="mt-4 space-y-3">
-                    {response.routes.map((route, routeIndex) => {}
+                    {response.routes.map((route, routeIndex) => {
                       const score =
                         route.osm_features?.safety_prediction?.safety_score
                         ?? route.infrastructure_suitability?.score;
