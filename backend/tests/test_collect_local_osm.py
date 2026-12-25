@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import geopandas as gpd
+from shapely.geometry import LineString, Point, Polygon, mapping
 
 from data_pipeline.build_spatial_index import build_index
 from data_pipeline.prepare_data import prepare
