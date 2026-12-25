@@ -9,5 +9,5 @@ export function getSpeechRecognitionConstructor(scope = globalThis) {
 
 /** Normalize a speech transcript before placing it into the destination field. */
 export function normalizeSpeechTranscript(value) {
-  return String(value ?? "").replace(/\\s+/g, " ").trim();
+  return String(value ?? "").replace(/\s+/g, " ").trim();
 }
