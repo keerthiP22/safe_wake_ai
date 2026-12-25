@@ -3459,7 +3459,11 @@ export default function Home() {
                   </div> : routeContextLoading ? <p className="mt-3 text-sm text-slate-600">Loading route-specific contextual analysis…</p> : null}
                   <Link href="/contextual-analysis" className="mt-4 inline-flex text-sm font-semibold text-teal-900 underline">Analyze sample video (demo; not route-linked)</Link>
 
-                  <div className="mt-5 rounded-2xl border-2 border-dashed border-orange-300 bg-orange-50 p-4">
+                  <details className="mt-5 rounded-2xl border border-border bg-muted/30 p-3">
+                    <summary className="cursor-pointer list-none text-sm font-semibold text-muted-foreground">
+                      Developer diagnostics · optional, not part of route scoring
+                    </summary>
+                    <div className="mt-3 rounded-2xl border-2 border-dashed border-orange-300 bg-orange-50 p-4">
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <p className="text-[11px] font-extrabold uppercase tracking-widest text-orange-800">TEST/DEMO SOURCE · DEVELOPMENT ONLY</p>
@@ -3506,7 +3510,8 @@ export default function Home() {
                       </div>;
                     })()}
                     <p className="mt-3 text-[11px] leading-4 text-orange-900">DEMO FOOTAGE DISCLAIMER: Pexels stock recording, not CCTV; synthetic route coordinates; no relationship to this selected route. No safety score is calculated.</p>
-                  </div>
+                    </div>
+                  </details>
                 </div>
                 <div className="rounded-3xl border border-border bg-card p-5 shadow-sm">
                   <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">
