@@ -3417,7 +3417,15 @@ export default function Home() {
               {/* RIGHT PANEL */}
               <aside className="order-2 space-y-4">
                 {journeyPanel}
-                <div className="rounded-3xl border border-teal-200 bg-teal-50/70 p-5">
+                <details className="rounded-2xl border border-teal-200 bg-teal-50/40" aria-label="Advanced route context and developer analysis">
+                  <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold text-teal-950 transition hover:bg-teal-50">
+                    Advanced route context and experimental analysis
+                    <span className="mt-1 block text-xs font-normal text-teal-900/75">
+                      Optional camera-coverage checks, access controls and development diagnostics
+                    </span>
+                  </summary>
+                  <div className="px-3 pb-3">
+                    <div className="rounded-3xl border border-teal-200 bg-teal-50/70 p-5">
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <p className="text-xs font-bold uppercase tracking-[0.16em] text-teal-800">Route context</p>
@@ -3536,6 +3544,9 @@ export default function Home() {
                     </div>
                   </details>
                 </div>
+                
+                  </div>
+                </details>
                 <div className="rounded-3xl border border-border bg-card p-5 shadow-sm">
                   <p className="text-xs font-bold uppercase tracking-[0.16em] text-muted-foreground">
                     SafeWalk recommendation
