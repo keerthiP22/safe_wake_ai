@@ -5,9 +5,11 @@ from backend.route_ml_features import (
     aggregate_road_predictions,
     build_route_road_feature_vectors,
 )
+from ml.feature_scoring import ROAD_TYPE_SCORES, score_road_type_value
 from ml.feature_contract import (
     FEATURES,
     FEATURE_SEMANTICS,
+    SUPPORTED_ROAD_TYPES,
     FeatureSemanticsError,
     FeatureValidationError,
     validate_per_road_features,
@@ -93,9 +95,24 @@ class RouteFeatureTests(unittest.TestCase):
         with self.assertRaisesRegex(FeatureSemanticsError, "coverage gap"):
             build_route_road_feature_vectors(raw, self._route())
 
-    def test_withholds_scoring_for_unsupported_road_types(self):
+    def test_supported_road_types_match_the_training_encoder(self):
+        self.assertEqual(SUPPORTED_ROAD_TYPES, frozenset(ROAD_TYPE_SCORES))
+
+    def test_every_training_encoded_road_type_is_accepted_at_route_time(self):
+        for highway, expected_score in ROAD_TYPE_SCORES.items():
+            with self.subTest(highway=highway):
+                raw = self._osm()
+                raw["elements"][0]["tags"]["highway"] = highway
+                raw["elements"][1]["tags"]["highway"] = highway
+                result = build_route_road_feature_vectors(raw, self._route())
+                self.assertAlmostEqual(
+                    result["route_features"]["road_type_score"],
+                    score_road_type_value(highway),
+                )
+
+    def test_withholds_scoring_for_unmapped_road_types(self):
         raw = self._osm()
-        raw["elements"][0]["tags"]["highway"] = "residential"
+        raw["elements"][0]["tags"]["highway"] = "unknown_road_class"
         with self.assertRaisesRegex(FeatureSemanticsError, "unsupported training road type"):
             build_route_road_feature_vectors(raw, self._route())
 
