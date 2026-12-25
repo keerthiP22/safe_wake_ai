@@ -2800,6 +2800,12 @@ export default function Home() {
                                 key={label}
                                 type="button"
                                 onClick={() => {
+                                  if (!userLocation) {
+                                    setVoiceSearchMessage("To find nearby options, choose “Use my current location” in the From field first. You can also type a specific place name.");
+                                    setShowResults(false);
+                                    return;
+                                  }
+                                  setVoiceSearchMessage("");
                                   setDestinationQuery(query);
                                   setDestination(null);
                                   setResponse(null);
