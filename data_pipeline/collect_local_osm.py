@@ -23,6 +23,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 from typing import Any
 
 import geopandas as gpd
@@ -359,7 +360,9 @@ def collect_local(
         "resume_policy": "A local PBF source checksum, category query hash and GeoJSON checkpoint checksum must match before reuse.",
     }
 
-    for category in REQUIRED_CATEGORIES:
+    total_categories = len(REQUIRED_CATEGORIES)
+    for category_index, category in enumerate(REQUIRED_CATEGORIES, start=1):
+        category_started = time.perf_counter()
         query_hash = _query_hash(category, source_sha256, osmium_version)
         category_root = raw_root / category
         category_root.mkdir(parents=True, exist_ok=True)
@@ -375,7 +378,16 @@ def collect_local(
         ):
             result = dict(previous_success)
             result["status"] = "resumed_empty" if checkpoint.get("feature_count", 0) == 0 else "resumed"
+            print(
+                f"[{category_index}/{total_categories}] {category}: "
+                f"reused checkpoint ({result.get('raw_feature_count', 0):,} features)",
+                flush=True,
+            )
         else:
+            print(
+                f"[{category_index}/{total_categories}] {category}: filtering local PBF and reading XML...",
+                flush=True,
+            )
             try:
                 with tempfile.TemporaryDirectory(prefix=f"safewalk-{category}-") as directory:
                     payload = _extract_category(
@@ -434,8 +446,21 @@ def collect_local(
                 }
                 manifest["collection_timestamp_utc"] = utc_now()
                 atomic_write_json(manifest_path, manifest)
+                elapsed = time.perf_counter() - category_started
+                print(
+                    f"[{category_index}/{total_categories}] {category}: FAILED "
+                    f"after {elapsed:.1f}s — {failure['error_type']}: {failure['error']}",
+                    flush=True,
+                )
                 continue
 
+        elapsed = time.perf_counter() - category_started
+        print(
+            f"[{category_index}/{total_categories}] {category}: "
+            f"{result.get('raw_feature_count', 0):,} features "
+            f"({result.get('status')}, {elapsed:.1f}s)",
+            flush=True,
+        )
         successful_queries.append(result)
         feature_counts[category] = int(result.get("raw_feature_count", 0))
         manifest["successful_queries"] = successful_queries
@@ -470,6 +495,12 @@ def collect_local(
         ),
     }
     atomic_write_json(manifest_path, manifest)
+    print(
+        "Local PBF collection finished: "
+        f"{len(successful_queries)}/{len(REQUIRED_CATEGORIES)} categories complete; "
+        f"{len(failures)} failed.",
+        flush=True,
+    )
     return manifest
 
 
