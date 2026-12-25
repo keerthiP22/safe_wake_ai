@@ -37,6 +37,10 @@ import {
   normalizeNearbyCategoryQuery,
   searchCacheKey as buildSearchCacheKey,
 } from "@/lib/search-runtime.mjs";
+import {
+  getSpeechRecognitionConstructor,
+  normalizeSpeechTranscript,
+} from "@/lib/voice-search.mjs";
 
 import L from "leaflet";
 import {
@@ -1912,8 +1916,7 @@ export default function Home() {
   }
 
   function startVoiceDestinationSearch() {
-    const speechWindow = window as any;
-    const Recognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+    const Recognition = getSpeechRecognitionConstructor(window as any);
     if (!Recognition) {
       setVoiceSearchMessage("Voice search is not supported in this browser. Use Chrome or type your destination.");
       return;
@@ -1934,7 +1937,7 @@ export default function Home() {
       setShowResults(false);
     };
     recognition.onresult = (event: any) => {
-      const transcript = String(event.results?.[0]?.[0]?.transcript ?? "").trim();
+      const transcript = normalizeSpeechTranscript(event.results?.[0]?.[0]?.transcript);
       if (!transcript) {
         setVoiceSearchMessage("I couldn't hear a destination. Please try again or type it.");
         return;
