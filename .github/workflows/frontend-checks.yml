@@ -48,6 +48,9 @@ jobs:
       - name: Test search cache and request lifecycle helpers
         run: node --test artifacts/safe-pedestrian-route/src/lib/search-runtime.test.mjs
 
+      - name: Test optional voice destination search helpers
+        run: node --test artifacts/safe-pedestrian-route/src/lib/voice-search.test.mjs
+
       - name: Test nearby assistance API helpers
         run: node --test artifacts/safe-pedestrian-route/src/lib/nearby-assistance.test.mjs
 
