@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 import geopandas as gpd
 
+from data_pipeline.build_spatial_index import build_index
+from data_pipeline.prepare_data import prepare
 from data_pipeline.collect_local_osm import (
     OSMIUM_FILTERS,
     REQUIRED_CATEGORIES,
@@ -213,6 +215,100 @@ class LocalPbfCollectorTests(unittest.TestCase):
                     run_id="source-lock-test",
                     osmnx_module=fake_ox,
                 )
+
+    def test_local_pbf_manifest_flows_through_preprocessing_and_sqlite_index(self):
+        fake_ox = SimpleNamespace(__version__="2.0.6")
+
+        features = {
+            "pedestrian_roads": {
+                "element": "way", "id": 101, "highway": "footway",
+                "foot": "designated", "surface": "asphalt",
+                "geometry": mapping(LineString([(77.600, 12.970), (77.601, 12.970)])),
+            },
+            "crossings": {
+                "element": "node", "id": 102, "highway": "crossing",
+                "crossing": "marked",
+                "geometry": mapping(Point(77.6005, 12.970)),
+            },
+            "lit_features": {
+                "element": "way", "id": 103, "lit": "yes",
+                "geometry": mapping(LineString([(77.600, 12.971), (77.601, 12.971)])),
+            },
+            "street_lamps": {
+                "element": "node", "id": 104, "man_made": "street_lamp",
+                "geometry": mapping(Point(77.6005, 12.971)),
+            },
+            "buildings": {
+                "element": "way", "id": 105, "building": "commercial",
+                "geometry": mapping(Polygon([
+                    (77.602, 12.970), (77.603, 12.970),
+                    (77.603, 12.971), (77.602, 12.971),
+                    (77.602, 12.970),
+                ])),
+            },
+            "establishments": {
+                "element": "node", "id": 106, "amenity": "cafe",
+                "name": "Test Cafe",
+                "geometry": mapping(Point(77.6025, 12.9715)),
+            },
+        }
+
+        def extract(**kwargs):
+            properties = features[kwargs["category"]].copy()
+            geometry = properties.pop("geometry")
+            return {
+                "type": "FeatureCollection",
+                "features": [{
+                    "type": "Feature",
+                    "properties": properties,
+                    "geometry": geometry,
+                }],
+            }
+
+        output_root = self.root / "data"
+        raw_root = output_root / "raw" / "osm"
+        with (
+            patch("data_pipeline.collect_local_osm.shutil.which", return_value="/usr/bin/osmium"),
+            patch(
+                "data_pipeline.collect_local_osm._extract_fileinfo",
+                return_value=("osmium 1.19.1", {
+                    "header_bbox_wsen": [77.38, 12.78, 77.9, 13.38],
+                    "data_bbox_wsen": [76.08, 10.76, 80.19, 15.81],
+                    "header_bbox_contains_study_area": True,
+                    "first_object_timestamp_utc": "2007-03-14T13:56:35Z",
+                    "last_object_timestamp_utc": "2026-12-01T14:56:23Z",
+                    "fileinfo_output": FILEINFO,
+                }),
+            ),
+            patch("data_pipeline.collect_local_osm._extract_category", side_effect=extract),
+        ):
+            manifest = collect_local(
+                input_pbf=self.source,
+                output_directory=raw_root,
+                run_id="local-e2e",
+                osmnx_module=fake_ox,
+            )
+
+        self.assertTrue(manifest["query_completion"]["all_categories_complete"])
+        quality = prepare(raw_root=raw_root, run_id="local-e2e")
+        self.assertEqual(set(quality["datasets"]), set(REQUIRED_CATEGORIES))
+        for dataset in quality["datasets"].values():
+            self.assertEqual(dataset["rows"], 1)
+            self.assertEqual(dataset["invalid_geometry_rows"], 0)
+
+        database_path = output_root / "offline" / "local-e2e.sqlite"
+        index_result = build_index(
+            data_directory=Path(quality["output_directory"]),
+            collection_manifest_path=raw_root / "local-e2e" / "collection_metadata.json",
+            quality_report_path=Path(quality["quality_report_path"]),
+            output_path=database_path,
+        )
+        self.assertEqual(index_result["integrity_check"], "ok")
+        self.assertTrue(index_result["data_collection_complete"])
+        self.assertTrue(index_result["context_coverage_complete"])
+        self.assertEqual(index_result["feature_count"], 6)
+        self.assertEqual(index_result["completed_tile_category_queries"], 6)
+        self.assertTrue(database_path.is_file())
 
     def test_category_extractor_uses_referenced_objects_and_local_xml_parser(self):
         temp_dir = self.root / "temp"
