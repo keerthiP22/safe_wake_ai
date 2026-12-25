@@ -1748,7 +1748,8 @@ export default function Home() {
   };
 
   const selectedScore =
-    selectedRoute?.osm_features?.safety_prediction?.safety_score;
+    selectedRoute?.osm_features?.safety_prediction?.safety_score
+    ?? selectedRoute?.infrastructure_suitability?.score;
 
   const positiveReasons =
     selectedRoute?.osm_features?.explanation?.positive_reasons ?? [];
@@ -3083,7 +3084,9 @@ export default function Home() {
               </div>
               {response.route_ranking && (
                 <div className="inline-flex items-center rounded-full border border-border bg-card px-3 py-1.5 text-xs font-semibold text-muted-foreground">
-                  {response.route_ranking.ranked_candidate_count} scored · {response.route_ranking.unranked_candidate_count} unranked
+                  {response.route_ranking.ranked_candidate_count > 0
+                    ? `${response.route_ranking.ranked_candidate_count} scored · ${response.route_ranking.unranked_candidate_count} score unavailable`
+                    : `${response.route_count} route alternatives · infrastructure scores unavailable`}
                 </div>
               )}
             </div>
@@ -3318,7 +3321,7 @@ export default function Home() {
                                          : "Shortest available candidate · score unavailable"
                                        : route.algorithm
                                          ? `${route.algorithm === "mps1999" ? "MPS 1999" : "Yen"} · candidate ${route.algorithm_rank ?? "—"}`
-                                         : `Route ${route.rank ?? ""}`}
+                                         : `Walking alternative ${route.rank ?? ""}`}
                                   </p>
                                   <p className="mt-1 text-sm text-muted-foreground">{classification ?? suitabilityLabel(score)}</p>
                                 </div>
@@ -3518,7 +3521,7 @@ export default function Home() {
                     SafeWalk recommendation
                   </p>
                   <h3 className="mt-2 text-xl font-bold">
-                    {selectedRoute.route_id === response.recommended_route_id
+                    {selectedRoute.route_id === response.recommended_route_id && selectedRoute.route_rank_status === "scored"
                       ? "Recommended route"
                       : "Selected route"}
                   </h3>
@@ -3615,22 +3618,43 @@ export default function Home() {
                     <h3 className="font-bold">How SafeWalk decides</h3>
                   </div>
 
-                  {selectedScore !== undefined ? (
+                  {selectedRoute.score_breakdown ? (
                     <>
                       <div className="mt-4 space-y-3 text-sm">
-                        <div className="flex justify-between"><span>Pedestrian infrastructure</span><span className="font-semibold">45%</span></div>
-                        <div className="flex justify-between"><span>Pedestrian access</span><span className="font-semibold">25%</span></div>
-                        <div className="flex justify-between"><span>Road surface</span><span className="font-semibold">20%</span></div>
-                        <div className="flex justify-between"><span>Road width</span><span className="font-semibold">10%</span></div>
+                        <div className="flex justify-between gap-3">
+                          <span>Mapped infrastructure</span>
+                          <span className="font-semibold tabular-nums">
+                            {selectedRoute.score_breakdown.infrastructure_score.toFixed(1)} × {Math.round(selectedRoute.score_breakdown.weights.infrastructure * 100)}%
+                          </span>
+                        </div>
+                        {selectedRoute.score_breakdown.weights.lighting > 0 && selectedRoute.score_breakdown.lighting_score !== null && (
+                          <div className="flex justify-between gap-3">
+                            <span>Mapped lighting</span>
+                            <span className="font-semibold tabular-nums">
+                              {selectedRoute.score_breakdown.lighting_score.toFixed(1)} × {Math.round(selectedRoute.score_breakdown.weights.lighting * 100)}%
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex justify-between gap-3">
+                          <span>Relative distance</span>
+                          <span className="font-semibold tabular-nums">
+                            {selectedRoute.score_breakdown.distance_score.toFixed(1)} × {Math.round(selectedRoute.score_breakdown.weights.distance * 100)}%
+                          </span>
+                        </div>
                       </div>
                       <p className="mt-4 text-xs leading-5 text-muted-foreground">
-                        The score is a relative pedestrian infrastructure suitability measure, not an accident-probability prediction.
+                        This is a relative mapped-infrastructure suitability comparison, not a real-world safety or accident-probability prediction.
                       </p>
                     </>
                   ) : (
-                    <p className="mt-4 text-sm leading-6 text-muted-foreground">
-                      Scoring is unavailable for this route. The route geometry and distance remain visible, but the system cannot compare its pedestrian suitability without a valid model score.
-                    </p>
+                    <div className="mt-4 space-y-2 text-sm leading-6 text-muted-foreground">
+                      <p>
+                        SafeWalk compares mapped pedestrian infrastructure and route distance. In Night preference, mapped lighting is also included.
+                      </p>
+                      <p>
+                        No score is shown here because required route evidence or scoring coverage is incomplete. We keep the route visible rather than inventing a rating.
+                      </p>
+                    </div>
                   )}
                 </div>
               </aside>
