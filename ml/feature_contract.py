@@ -5,8 +5,14 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
+from ml.feature_scoring import ROAD_TYPE_SCORES
+
 FEATURE_SEMANTICS = "training_per_road_v1"
-SUPPORTED_ROAD_TYPES = frozenset({"footway", "living_street", "path", "pedestrian"})
+# Route-time validation must accept exactly the highway values that the
+# training pipeline encodes through score_road_type_value(). Keeping this
+# contract derived from the shared mapping prevents valid OSM classes such as
+# residential/service/tertiary from being rejected only at inference time.
+SUPPORTED_ROAD_TYPES = frozenset(ROAD_TYPE_SCORES)
 
 FEATURES = (
     "road_type_score",
