@@ -3105,7 +3105,19 @@ export default function Home() {
             )}
 
             {response.algorithm_comparison && algorithmRouteStats && (
-              <section className="rounded-2xl border-2 border-primary/30 bg-card p-5 shadow-sm" aria-label="Yen and MPS 1999 algorithm comparison">
+              <details className="rounded-2xl border border-primary/25 bg-card shadow-sm" aria-label="Researcher view: Yen and MPS 1999 comparison">
+                <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 rounded-2xl px-5 py-4 transition hover:bg-muted/40">
+                  <span>
+                    <span className="block text-xs font-bold uppercase tracking-[0.16em] text-primary">Researcher / reviewer view</span>
+                    <span className="mt-1 block text-lg font-bold">Yen vs MPS 1999 algorithm comparison</span>
+                    <span className="mt-1 block text-xs text-muted-foreground">Runtime, candidate quality, route diversity and shared benchmark inputs</span>
+                  </span>
+                  <span className="rounded-full bg-muted px-3 py-1.5 text-xs font-semibold">
+                    {response.algorithm_comparison.candidate_count} raw candidates · expand
+                  </span>
+                </summary>
+                <div className="px-4 pb-4 sm:px-5">
+                  <section className="rounded-2xl border-2 border-primary/30 bg-card p-5 shadow-sm" aria-label="Yen and MPS 1999 algorithm comparison">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary">Objective 3 · primary algorithm comparison</p>
@@ -3184,6 +3196,8 @@ export default function Home() {
                   Yen generates loopless alternatives. MPS 1999 ranks unconstrained walks and can revisit nodes. We retain every raw candidate for review; repeated-node candidates are excluded only from navigation, not hidden from the comparison. Runtime is algorithm execution time, not end-to-end request time.
                 </p>
               </section>
+                </div>
+              </details>
             )}
 
             {response.origin?.warning && (
