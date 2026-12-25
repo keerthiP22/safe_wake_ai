@@ -1895,22 +1895,20 @@ export default function Home() {
     setActiveIndex(-1);
     setError("");
 
-    setRecentDestinations((current) => {
-      const next = [
-        place,
-        ...current.filter((item) =>
-          item.place_name !== place.place_name
-          || item.latitude !== place.latitude
-          || item.longitude !== place.longitude
-        ),
-      ].slice(0, 5);
-      try {
-        window.localStorage.setItem("safewalk.recent-destinations.v1", JSON.stringify(next));
-      } catch {
-        // Recent destinations are a convenience; storage may be unavailable.
-      }
-      return next;
-    });
+    const nextRecentDestinations = [
+      place,
+      ...recentDestinations.filter((item) =>
+        item.place_name !== place.place_name
+        || item.latitude !== place.latitude
+        || item.longitude !== place.longitude
+      ),
+    ].slice(0, 5);
+    setRecentDestinations(nextRecentDestinations);
+    try {
+      window.localStorage.setItem("safewalk.recent-destinations.v1", JSON.stringify(nextRecentDestinations));
+    } catch {
+      // Recent destinations are a convenience; storage may be unavailable.
+    }
   }
 
   function startVoiceDestinationSearch() {
@@ -3226,10 +3224,9 @@ export default function Home() {
                         Route overview
                       </p>
                       <h3 className="mt-1 font-bold">
-                        {selectedRoute.route_id ===
-                        response.recommended_route_id
-                          ? "Recommended route"
-                          : "Selected walking route"}
+                        {selectedRoute.route_id === response.recommended_route_id && selectedRoute.route_rank_status === "scored"
+                      ? "Recommended route"
+                      : "Selected walking route"}
                       </h3>
                     </div>
 
@@ -3275,7 +3272,7 @@ export default function Home() {
                   </div>
 
                   <div className="mt-4 space-y-3">
-                    {response.routes.map((route) => {
+                    {response.routes.map((route, routeIndex) => {}
                       const score =
                         route.osm_features?.safety_prediction?.safety_score
                         ?? route.infrastructure_suitability?.score;
@@ -3321,7 +3318,7 @@ export default function Home() {
                                          : "Shortest available candidate · score unavailable"
                                        : route.algorithm
                                          ? `${route.algorithm === "mps1999" ? "MPS 1999" : "Yen"} · candidate ${route.algorithm_rank ?? "—"}`
-                                         : `Walking alternative ${route.rank ?? ""}`}
+                                         : `Walking alternative ${route.rank ?? routeIndex + 1}`}
                                   </p>
                                   <p className="mt-1 text-sm text-muted-foreground">{classification ?? suitabilityLabel(score)}</p>
                                 </div>
