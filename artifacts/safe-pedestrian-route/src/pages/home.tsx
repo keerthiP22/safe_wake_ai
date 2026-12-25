@@ -2723,12 +2723,14 @@ export default function Home() {
                         aria-controls="destination-search-results"
                         aria-label="Search for a destination"
                         value={destinationQuery}
-                        placeholder="Where do you want to go?"
+                        placeholder="Search a place, address or landmark"
+                        autoComplete="off"
                         onChange={(event) => {
                           setDestinationQuery(event.target.value);
                           setDestination(null);
                           setResponse(null);
                           setError("");
+                          setVoiceSearchMessage("");
                         }}
                         onFocus={() => {
                           if (searchResults.length > 0 || searchError) {
@@ -2738,6 +2740,16 @@ export default function Home() {
                         onKeyDown={handleSearchKeyDown}
                         className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
                       />
+
+                      <button
+                        type="button"
+                        onClick={voiceSearchListening ? stopVoiceDestinationSearch : startVoiceDestinationSearch}
+                        aria-label={voiceSearchListening ? "Stop voice search" : "Search destination by voice"}
+                        title={voiceSearchListening ? "Stop listening" : "Search by voice"}
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition ${voiceSearchListening ? "bg-red-100 text-red-700" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}
+                      >
+                        {voiceSearchListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                      </button>
 
                       {destination && (
                         <button
@@ -2750,6 +2762,77 @@ export default function Home() {
                         </button>
                       )}
                     </div>
+
+                    {voiceSearchMessage && (
+                      <p className="mt-2 text-xs text-muted-foreground" role="status" aria-live="polite">
+                        {voiceSearchMessage}
+                      </p>
+                    )}
+
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={openDestinationMapPicker}
+                        className="inline-flex min-h-9 items-center gap-2 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground shadow-sm transition hover:bg-muted"
+                      >
+                        <Crosshair className="h-3.5 w-3.5" />
+                        Choose on map
+                      </button>
+                      <span className="text-xs text-muted-foreground">or search by place name</span>
+                    </div>
+
+                    {!destination && !destinationQuery.trim() && (
+                      <div className="mt-3 space-y-3">
+                        <div>
+                          <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                            Explore nearby
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            {[
+                              ["Hospitals", "hospitals near me"],
+                              ["Pharmacies", "pharmacies near me"],
+                              ["Cafes", "cafes near me"],
+                              ["Bus stops", "bus stops near me"],
+                            ].map(([label, query]) => (
+                              <button
+                                key={label}
+                                type="button"
+                                onClick={() => {
+                                  setDestinationQuery(query);
+                                  setDestination(null);
+                                  setResponse(null);
+                                  setShowResults(true);
+                                }}
+                                className="min-h-9 rounded-full border border-border bg-card px-3.5 text-xs font-semibold text-foreground transition hover:border-primary/50 hover:bg-muted"
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {recentDestinations.length > 0 && (
+                          <div>
+                            <p className="mb-2 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                              Recent destinations · saved on this device
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              {recentDestinations.slice(0, 4).map((place) => (
+                                <button
+                                  key={`${place.place_name}-${place.latitude}-${place.longitude}`}
+                                  type="button"
+                                  onClick={() => selectDestination(place)}
+                                  className="inline-flex min-h-9 max-w-full items-center gap-2 rounded-full bg-muted/70 px-3.5 text-xs font-medium text-foreground transition hover:bg-muted"
+                                >
+                                  <Clock3 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                                  <span className="truncate">{place.place_name}</span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {showResults && (
                       <div
@@ -2764,19 +2847,26 @@ export default function Home() {
                         )}
 
                         {!searching && searchError && (
-                          <div className="px-4 py-5">
-                            <p className="text-sm font-semibold text-destructive">
-                              Search failed
+                          <div className="border-b border-border bg-amber-50/70 px-4 py-3">
+                            <p className="text-sm font-semibold text-amber-900">
+                              Online search is unavailable
                             </p>
-                            <p className="mt-1 break-words text-xs text-muted-foreground">
+                            <p className="mt-1 break-words text-xs leading-5 text-amber-900/80">
                               {searchError}
                             </p>
+                            <button
+                              type="button"
+                              onClick={openDestinationMapPicker}
+                              className="mt-2 text-xs font-bold text-amber-950 underline underline-offset-2"
+                            >
+                              Choose the destination on the map instead
+                            </button>
                           </div>
                         )}
 
                         {!searching &&
-                          !searchError &&
-                          searchResults.length === 0 && (
+                          searchResults.length === 0 &&
+                          !searchError && (
                             <div className="px-4 py-5">
                               <p className="text-sm font-semibold">
                                 No places found
@@ -2788,7 +2878,6 @@ export default function Home() {
                           )}
 
                         {!searching &&
-                          !searchError &&
                           searchResults.map((place, index) => (
                             <button
                               type="button"
@@ -3551,6 +3640,104 @@ export default function Home() {
           </p>
         )}
       </div>
+
+      {destinationMapPickerOpen && (() => {
+        const pickerCenter = mapPickedDestination
+          ?? (destination
+            ? { latitude: destination.latitude, longitude: destination.longitude }
+            : null)
+          ?? selectedStart
+          ?? userLocation
+          ?? { latitude: 12.9716, longitude: 77.5946 };
+
+        return (
+          <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm sm:p-6">
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="destination-map-picker-title"
+              className="flex h-[min(92vh,900px)] w-full max-w-5xl flex-col overflow-hidden rounded-3xl border border-border bg-card shadow-2xl"
+            >
+              <header className="flex items-start justify-between gap-4 border-b border-border px-4 py-4 sm:px-6">
+                <div>
+                  <h2 id="destination-map-picker-title" className="text-lg font-bold">
+                    Choose destination on map
+                  </h2>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Tap or click anywhere on the map to place your destination pin.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeDestinationMapPicker}
+                  aria-label="Close map picker"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition hover:bg-muted hover:text-foreground"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </header>
+
+              <div className="relative min-h-0 flex-1 bg-muted">
+                <MapContainer
+                  center={[pickerCenter.latitude, pickerCenter.longitude]}
+                  zoom={14}
+                  scrollWheelZoom
+                  zoomControl
+                  className="h-full w-full"
+                  style={{ background: "hsl(var(--muted))" }}
+                >
+                  <TileLayer
+                    attribution="&copy; OpenStreetMap contributors"
+                    url={TILE_URL}
+                  />
+                  <DestinationMapClickHandler
+                    selected={mapPickedDestination}
+                    onSelect={setMapPickedDestination}
+                  />
+                </MapContainer>
+                <div className="pointer-events-none absolute left-1/2 top-4 z-[500] -translate-x-1/2 rounded-full border border-border bg-card/95 px-4 py-2 text-xs font-semibold text-foreground shadow-lg">
+                  <MapPin className="mr-1.5 inline h-3.5 w-3.5 text-red-600" />
+                  {mapPickedDestination ? "Destination pin placed" : "Tap the map to drop a pin"}
+                </div>
+              </div>
+
+              <footer className="flex flex-col gap-3 border-t border-border px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                <div className="min-w-0 text-sm">
+                  {mapPickedDestination ? (
+                    <>
+                      <p className="font-semibold text-foreground">Selected coordinates</p>
+                      <p className="mt-0.5 break-all text-xs text-muted-foreground tabular-nums">
+                        {mapPickedDestination.latitude.toFixed(6)}, {mapPickedDestination.longitude.toFixed(6)}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      No point selected. Tap the map to choose a destination.
+                    </p>
+                  )}
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <button
+                    type="button"
+                    onClick={closeDestinationMapPicker}
+                    className="min-h-10 rounded-xl border border-border px-4 text-sm font-semibold transition hover:bg-muted"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={confirmMapPickedDestination}
+                    disabled={!mapPickedDestination}
+                    className="min-h-10 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Use this destination
+                  </button>
+                </div>
+              </footer>
+            </section>
+          </div>
+        );
+      })()}
     </main>
   );
 }
