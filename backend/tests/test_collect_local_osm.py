@@ -18,6 +18,7 @@ from data_pipeline.collect_local_osm import (
     REQUIRED_CATEGORIES,
     _extract_category,
     _extract_fileinfo,
+    _load_checkpoint,
     collect_local,
 )
 
@@ -127,6 +128,40 @@ class LocalPbfCollectorTests(unittest.TestCase):
             self.assertTrue(feature_file.is_file())
             self.assertTrue(checkpoint.is_file())
             self.assertEqual(item["feature_file_sha256"], json.loads(checkpoint.read_text())["feature_file_sha256"])
+
+    def test_checkpoint_validation_hashes_large_geojson_without_loading_it_into_memory(self):
+        feature_path = self.root / "large.geojson"
+        checkpoint_path = self.root / "large.checkpoint.json"
+
+        # A valid small FeatureCollection padded to represent a large raw file.
+        # The checkpoint contains the hash of the full, uncompressed payload.
+        payload = b'{"features":[],"type":"FeatureCollection"}' + (b" " * (2 * 1024 * 1024))
+        feature_path.write_bytes(payload)
+        checkpoint_path.write_text(json.dumps({
+            "query_hash": "expected-query-hash",
+            "feature_count": 0,
+            "feature_file_sha256": __import__("hashlib").sha256(payload).hexdigest(),
+        }), encoding="utf-8")
+
+        original_loads = json.loads
+
+        def reject_feature_collection_decode(value, *args, **kwargs):
+            if isinstance(value, str) and "FeatureCollection" in value:
+                raise AssertionError("The raw FeatureCollection must not be decoded into RAM.")
+            return original_loads(value, *args, **kwargs)
+
+        with patch(
+            "data_pipeline.collect_local_osm.json.loads",
+            side_effect=reject_feature_collection_decode,
+        ):
+            checkpoint = _load_checkpoint(
+                feature_path,
+                checkpoint_path,
+                "expected-query-hash",
+            )
+
+        self.assertIsNotNone(checkpoint)
+        self.assertEqual(checkpoint["feature_count"], 0)
 
     def test_local_collection_resumes_matching_source_checkpoints_without_reextracting(self):
         fake_ox = SimpleNamespace(__version__="2.0.6")
