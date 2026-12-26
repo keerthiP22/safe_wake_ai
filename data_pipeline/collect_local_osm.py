@@ -179,10 +179,29 @@ def _load_checkpoint(
         checkpoint = json.loads(checkpoint_path.read_text(encoding="utf-8"))
         if checkpoint.get("query_hash") != expected_query_hash:
             return None
-        if sha256_file(feature_path) != checkpoint.get("feature_file_sha256"):
+        feature_count = checkpoint.get("feature_count")
+        if not isinstance(feature_count, int) or feature_count < 0:
             return None
-        payload = json.loads(feature_path.read_text(encoding="utf-8"))
-        if payload.get("type") != "FeatureCollection" or not isinstance(payload.get("features"), list):
+        expected_hash = checkpoint.get("feature_file_sha256")
+        if not isinstance(expected_hash, str) or len(expected_hash) != 64:
+            return None
+
+        # Hash the raw file in bounded-size chunks. Do not json.loads/read_text
+        # a multi-gigabyte FeatureCollection just to resume it: that would
+        # duplicate the full GeoJSON in RAM on the user's machine.
+        if sha256_file(feature_path) != expected_hash:
+            return None
+
+        with feature_path.open("rb") as handle:
+            prefix = handle.read(4096)
+            handle.seek(max(0, feature_path.stat().st_size - 4096))
+            suffix = handle.read(4096)
+        if (
+            b"FeatureCollection" not in prefix
+            or b'"features"' not in prefix
+            or not prefix.lstrip().startswith(b"{")
+            or not suffix.rstrip().endswith(b"}")
+        ):
             return None
         return checkpoint
     except (OSError, json.JSONDecodeError, TypeError):
