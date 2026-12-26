@@ -197,9 +197,9 @@ def _load_checkpoint(
             handle.seek(max(0, feature_path.stat().st_size - 4096))
             suffix = handle.read(4096)
         if (
-            b"FeatureCollection" not in prefix
-            or b'"features"' not in prefix
+            b'"features"' not in prefix
             or not prefix.lstrip().startswith(b"{")
+            or b'"type": "FeatureCollection"' not in suffix
             or not suffix.rstrip().endswith(b"}")
         ):
             return None
