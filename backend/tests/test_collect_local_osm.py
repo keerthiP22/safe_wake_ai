@@ -135,7 +135,7 @@ class LocalPbfCollectorTests(unittest.TestCase):
 
         # A valid small FeatureCollection padded to represent a large raw file.
         # The checkpoint contains the hash of the full, uncompressed payload.
-        payload = b'{"features":[],"type":"FeatureCollection"}' + (b" " * (2 * 1024 * 1024))
+        payload = b'{"features":[],' + (b" " * (2 * 1024 * 1024)) + b'"type":"FeatureCollection"}'
         feature_path.write_bytes(payload)
         checkpoint_path.write_text(json.dumps({
             "query_hash": "expected-query-hash",
